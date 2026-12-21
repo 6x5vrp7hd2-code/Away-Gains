@@ -79,7 +79,7 @@ export function Welcome({ onStart, importer, ready }: { onStart: () => void; imp
           ))}
         </div>
         <p className="mt-5 max-w-xl text-dim">
-          {on} days on and {off} off gives you <span className="text-white">{sessions} workouts in 70 days</span>. Solid blocks are workouts. Amber is shift, grey is leave.
+          {on} days on and {off} off gives you <span className="text-white">{sessions} workouts in 70 days</span>. Solid blocks are workouts. Amber is at work, grey is at home.
         </p>
       </section>
 
