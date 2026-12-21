@@ -1,0 +1,431 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  background: #080808;
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Source Sans 3', system-ui, sans-serif;
+  color: #fff;
+}
+
+h1,
+h2,
+h3 {
+  font-family: Montserrat, 'Arial Black', sans-serif;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 3px solid #efa21c;
+  outline-offset: 2px;
+}
+
+/* White boxes you fill in, on screen and on paper. 16px text stops iOS zooming in on focus. */
+.field {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  background: #fff;
+  color: #080808;
+  color-scheme: light;
+  font-size: 16px;
+  font-weight: 600;
+  outline-color: #efa21c;
+}
+
+.field::placeholder {
+  color: #78736c;
+  font-weight: 500;
+}
+
+.field.set-input {
+  min-width: 0;
+  padding: 8px 2px;
+  text-align: center;
+}
+
+.more summary {
+  list-style: none;
+}
+
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.display {
+  font-family: Montserrat, 'Arial Black', sans-serif;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.card {
+  border-radius: 4px;
+  background: #131313;
+}
+
+.card.is-open {
+  background: #1a1918;
+}
+
+.guide {
+  position: relative;
+  display: block;
+  aspect-ratio: 5 / 4;
+}
+
+.guide img,
+.guide svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Booklet: every page is A5 portrait, every sheet side is A4 landscape */
+/* ------------------------------------------------------------------ */
+
+.sheet {
+  display: flex;
+  width: 297mm;
+  height: 209.8mm;
+  overflow: hidden;
+  background: #fff;
+}
+
+.a5 {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2.3mm;
+  width: 148.5mm;
+  height: 209.8mm;
+  padding: 9mm 9mm 11mm;
+  overflow: hidden;
+  background: #fff;
+  color: #080808;
+  font-family: 'Source Sans 3', system-ui, sans-serif;
+  font-size: 8pt;
+  line-height: 1.25;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.a5 > * {
+  flex-shrink: 0;
+}
+
+.a5 h2 {
+  font-size: 18pt;
+  font-weight: 800;
+}
+
+.a5 h3 {
+  font-size: 10pt;
+}
+
+.a5 p {
+  margin: 0;
+}
+
+.a5 .folio {
+  position: absolute;
+  left: 9mm;
+  right: 9mm;
+  bottom: 5.5mm;
+  display: flex;
+  justify-content: space-between;
+  font-size: 6.5pt;
+  color: #57534d;
+}
+
+.a5 .dayhead {
+  display: flex;
+  align-items: stretch;
+  background: #080808;
+  color: #fff;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.a5 .dayhead .num {
+  display: flex;
+  align-items: center;
+  padding: 0 3.5mm;
+  background: #efa21c;
+  color: #080808;
+  font: 800 21pt / 1 Montserrat, 'Arial Black', sans-serif;
+}
+
+.a5 .dayhead .what {
+  flex: 1;
+  padding: 2mm 3mm;
+}
+
+.a5 table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.a5 th {
+  padding: 0.9mm 1.2mm;
+  background: #080808;
+  color: #fff;
+  font-size: 7pt;
+  font-weight: 600;
+  text-align: left;
+}
+
+.a5 td {
+  padding: 0.7mm 1.2mm;
+  border: 0.25mm solid #080808;
+  vertical-align: middle;
+}
+
+.a5 .fill {
+  background: #fff;
+}
+
+.a5 .unused {
+  background: repeating-linear-gradient(-45deg, #d3cfc8 0 0.4mm, #fff 0.4mm 1.6mm);
+}
+
+.a5 .tick {
+  display: inline-block;
+  flex: none;
+  width: 4mm;
+  height: 4mm;
+  border: 0.35mm solid #080808;
+  background: #fff;
+}
+
+.a5 .box {
+  border: 0.35mm solid #080808;
+  border-radius: 0;
+  padding: 2mm 2.5mm;
+}
+
+.a5 .rows {
+  display: flex;
+  gap: 2.5mm;
+}
+
+.a5 .rows > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.a5 .writein {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 10mm;
+  border: 0.35mm solid #080808;
+  border-radius: 0;
+  padding: 1mm 1.5mm;
+  font-size: 6.8pt;
+  color: #3a3835;
+}
+
+.a5 .ruled {
+  flex: 1 1 8mm;
+  min-height: 8mm;
+  border: 0.35mm solid #080808;
+  border-radius: 0;
+  padding: 1mm 1.5mm;
+  font-size: 6.8pt;
+  color: #3a3835;
+  background: repeating-linear-gradient(#fff 0 6.7mm, #a8a39b 6.7mm 6.95mm);
+}
+
+.a5.cover {
+  padding: 6mm;
+}
+
+.a5.cover > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10mm;
+  background: #080808;
+  color: #fff;
+  border-radius: 0;
+}
+
+.a5 .coverline {
+  border-bottom: 0.35mm solid #a8a39b;
+  padding-top: 8mm;
+}
+
+/* Artwork sizes inside the booklet. */
+.a5 .pw7 {
+  flex: none;
+  width: 7mm;
+}
+
+.a5 .pw9 {
+  flex: none;
+  width: 9mm;
+}
+
+.a5 .pw11 {
+  flex: none;
+  width: 11mm;
+}
+
+.a5 .pw12 {
+  flex: none;
+  width: 12mm;
+}
+
+.a5 .pw14 {
+  flex: none;
+  width: 14mm;
+}
+
+.a5 .pw16 {
+  flex: none;
+  width: 16mm;
+}
+
+.a5 .pw20 {
+  flex: none;
+  width: 20mm;
+}
+
+.a5 .ph10 {
+  flex: none;
+  height: 10mm;
+}
+
+.a5 .ph12 {
+  flex: none;
+  height: 12mm;
+}
+
+
+/* Cover picture runs from the bottom edge; the wording sits in the black above it. */
+.a5.cover > div {
+  position: relative;
+  overflow: hidden;
+}
+
+.a5.cover > div > * {
+  position: relative;
+}
+
+.a5.cover img.coverart {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+}
+
+.a5.cover svg {
+  width: 88mm;
+}
+
+.a5 .nameline {
+  width: 60mm;
+  border-bottom: 0.35mm solid #fff;
+  padding-bottom: 1mm;
+  font-size: 9pt;
+}
+
+/* Photo strip with the page title over it. */
+.a5 .photohead {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 27mm;
+  padding: 3.5mm 4mm;
+  overflow: hidden;
+  background: #080808;
+  color: #fff;
+}
+
+.a5 .photohead img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.a5 .photohead > div {
+  position: relative;
+}
+
+.a5 .photohead > .shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 8, 8, 0.85), rgba(8, 8, 8, 0.1) 70%);
+}
+
+/* Fold line on the on-screen preview only. */
+.sheet.preview .a5:first-child {
+  box-shadow: inset -1px 0 0 #a8a39b;
+}
+
+.print-only {
+  display: none;
+}
+
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 297mm;
+    background: #fff !important;
+    color: #080808;
+  }
+
+  .screen-only {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .sheet {
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .sheet:last-child {
+    break-after: auto;
+  }
+}
