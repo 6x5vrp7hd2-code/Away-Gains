@@ -389,6 +389,86 @@ function Stepper({ label, value, onChange, step, unit, empty }: { label: string;
   );
 }
 
+const setText = (s: SetEntry): string => (s.kg ? `${s.kg} kg × ${s.reps}` : `${s.reps} reps`);
+const volume = (sets: SetEntry[]): number => sets.filter(isLogged).reduce((n, s) => n + (Number(s.kg) || 0) * (Number(s.reps) || 0), 0);
+const repTotal = (sets: SetEntry[]): number => sets.filter(isLogged).reduce((n, s) => n + (Number(s.reps) || 0), 0);
+
+/** Every exercise with its sets, against the last time it was done. */
+function Summary({
+  moves, log, history, onEdit, onClose
+}: {
+  moves: Movement[];
+  log: SessionLog;
+  history: (name: string) => ReturnType<typeof lastSets>;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const rows = moves.map((m) => {
+    const sets = (log.sets[m.name] ?? []).filter(isLogged);
+    const last = history(m.name);
+    const prev = last?.sets.filter(isLogged) ?? [];
+    const now = volume(sets) || repTotal(sets);
+    const then = volume(prev) || repTotal(prev);
+    const verdict = !sets.length ? 'Not done' : !prev.length ? 'First time' : now > then ? 'Beat last time' : now === then ? 'Matched last time' : 'Below last time';
+    return { m, sets, prev, last, verdict };
+  });
+  const beaten = rows.filter((r) => r.verdict === 'Beat last time').length;
+  const total = rows.reduce((n, r) => n + volume(r.sets), 0);
+  return (
+    <div className="mx-auto w-full max-w-md flex-1 px-5 pb-10">
+      <div className="mt-2 flex items-center gap-4">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-amber text-carbon">
+          <Icon name="check" className="h-8 w-8" />
+        </span>
+        <div>
+          <h2 className="display text-3xl">Workout done</h2>
+          <p className="text-dim">
+            {total > 0 ? `${num(Math.round(total))} kg lifted in total` : 'Saved'}
+            {beaten > 0 ? ` · beat last time on ${beaten} of ${rows.length}` : ''}
+          </p>
+        </div>
+      </div>
+      <ul className="mt-6 space-y-3">
+        {rows.map(({ m, sets, prev, last, verdict }) => (
+          <li key={m.name} className="card p-4">
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-semibold leading-tight">{m.name}</p>
+              <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${verdict === 'Beat last time' ? 'bg-amber text-carbon' : 'bg-raised text-dim'}`}>{verdict}</span>
+            </div>
+            <table className="mt-3 w-full text-sm">
+              <thead>
+                <tr className="text-left text-dim">
+                  <th className="pb-1 font-normal">Set</th>
+                  <th className="pb-1 font-normal">Today</th>
+                  <th className="pb-1 font-normal">{last ? `Last time (${formatDate(last.iso)})` : 'Last time'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: Math.max(sets.length, prev.length, 1) }, (_, i) => (
+                  <tr key={i} className="border-t border-white/10">
+                    <td className="py-1.5 text-dim">{i + 1}</td>
+                    <td className="py-1.5 font-semibold">{sets[i] ? setText(sets[i]) : '–'}</td>
+                    <td className="py-1.5 text-dim">{prev[i] ? setText(prev[i]) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 text-sm text-dim">Hit the top of the rep range on every set? Add 2.5 kg next time. The app will suggest it for you.</p>
+      <div className="mt-5 flex gap-3">
+        <button type="button" onClick={onEdit} className="min-h-[56px] flex-1 rounded bg-raised font-semibold hover:bg-rail">
+          Change sets
+        </button>
+        <button type="button" onClick={onClose} className="min-h-[56px] flex-[2] rounded bg-amber font-bold text-carbon hover:bg-white">
+          Back to today
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Full-screen, one set at a time: do the set, tap Done, rest, repeat. */
 function Workout({
   title, moves, log, history, onLog, onClose
@@ -406,7 +486,7 @@ function Workout({
   const [ex, setEx] = useState(firstOpen < 0 ? 0 : firstOpen);
   const [restUntil, setRestUntil] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [finished, setFinished] = useState(firstOpen < 0 && log.done);
+  const [finished, setFinished] = useState(log.done);
 
   const move = moves[ex];
   const sets = setsOf(move);
@@ -415,10 +495,17 @@ function Workout({
   const goal = target(move.setsReps);
   const last = history(move.name);
 
+  /** Last time's matching set, plus one rep, or 2.5 kg more once the top of the rep range was reached. */
+  const lastSet = last?.sets.filter(isLogged)[setIdx] ?? null;
+  const beat = (l: SetEntry): SetEntry => {
+    const r = Number(l.reps) || goal.lo;
+    if (l.kg && r >= goal.hi) return { kg: String(Math.round((Number(l.kg) + 2.5) * 10) / 10), reps: String(goal.lo) };
+    return { kg: l.kg, reps: String(Math.min(goal.hi, r + 1)) };
+  };
   const suggest = (): SetEntry => {
+    if (lastSet) return beat(lastSet);
     const prev = setIdx > 0 ? sets[setIdx - 1] : null;
-    const before = last?.sets[setIdx] ?? last?.sets[0];
-    return { kg: prev?.kg || before?.kg || '', reps: String(goal.lo) };
+    return { kg: prev?.kg || '', reps: String(goal.lo) };
   };
   const [draft, setDraft] = useState<SetEntry>(suggest);
   useEffect(() => setDraft(suggest()), [ex, setIdx]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -435,6 +522,12 @@ function Workout({
       if ('vibrate' in navigator) navigator.vibrate?.([200, 100, 200]);
     }
   }, [left, restUntil]);
+
+  const finish = () => {
+    onLog({ ...log, done: true });
+    setRestUntil(null);
+    setFinished(true);
+  };
 
   const doneSet = () => {
     if (draft.reps === '') return;
@@ -469,9 +562,13 @@ function Workout({
             Close
           </button>
           <p className="font-semibold">{title}</p>
-          <span className="w-14 text-right text-sm text-dim">
-            {ex + 1} of {moves.length}
-          </span>
+          {finished ? (
+            <span className="w-16" />
+          ) : (
+            <button type="button" onClick={finish} className="min-h-[44px] rounded bg-raised px-4 font-semibold text-amber hover:bg-rail">
+              Finished
+            </button>
+          )}
         </div>
         <div className="mt-2 flex gap-1">
           {moves.map((m, i) => (
@@ -486,23 +583,19 @@ function Workout({
               }}
               className="flex-1 py-2"
             >
-              <span className={`block h-1.5 rounded-full ${countOf(m) >= m.sets ? 'bg-amber' : i === ex ? 'bg-white' : 'bg-rail'}`} />
+              <span className={`block h-1.5 rounded-full ${countOf(m) >= m.sets ? 'bg-amber' : i === ex && !finished ? 'bg-white' : 'bg-rail'}`} />
             </button>
           ))}
         </div>
+        {!finished && (
+          <p className="text-sm text-dim">
+            Exercise {ex + 1} of {moves.length}
+          </p>
+        )}
       </div>
 
       {finished ? (
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-5 pb-10 text-center">
-          <span className="mb-6 grid h-20 w-20 place-items-center rounded-full bg-amber text-carbon">
-            <Icon name="check" className="h-10 w-10" />
-          </span>
-          <h2 className="display text-4xl">Workout done</h2>
-          <p className="mt-3 text-dim">Every set is saved. Next time, add 2.5 kg to any exercise where you hit the top number of reps on every set.</p>
-          <button type="button" onClick={onClose} className="mt-8 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">
-            Back to today
-          </button>
-        </div>
+        <Summary moves={moves} log={log} history={history} onEdit={() => setFinished(false)} onClose={onClose} />
       ) : restUntil ? (
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-5 pb-10 text-center">
           <p className="text-lg text-dim">Rest</p>
@@ -544,7 +637,20 @@ function Workout({
                   · aim for {goal.lo === goal.hi ? goal.lo : `${goal.lo} to ${goal.hi}`} {goal.unit}
                 </span>
               </p>
-              {last && <p className="mt-1 text-sm text-dim">Last time: {last.sets.filter(isLogged).map((s) => (s.kg ? `${s.kg} kg × ${s.reps}` : `${s.reps}`)).join(', ')}</p>}
+              {last ? (
+                <div className="mt-3 rounded border border-amber/60 bg-plate p-3">
+                  <p className="text-sm text-dim">
+                    Last time, {formatDate(last.iso)}: {last.sets.filter(isLogged).map(setText).join(', ')}
+                  </p>
+                  {lastSet && (
+                    <p className="mt-1 font-semibold text-amber">
+                      Beat set {setIdx + 1}: {setText(lastSet)} → try {setText(beat(lastSet))}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-dim">First time doing this one. Pick a weight you could lift 2 more times at the end of the set.</p>
+              )}
               <div className="mt-4 grid gap-2">
                 <Stepper label="Weight" unit="kg" step={2.5} value={draft.kg} empty="–" onChange={(kg) => setDraft({ ...draft, kg })} />
                 <Stepper label={goal.unit === 'seconds' ? 'Seconds' : 'Reps'} unit={goal.unit === 'seconds' ? 'sec' : 'reps'} step={1} value={draft.reps} onChange={(reps) => setDraft({ ...draft, reps: reps.split('.')[0] })} />
@@ -630,7 +736,7 @@ function TodayTab({
                 <p className="flex items-center gap-2 text-lg font-semibold text-amber">
                   <Icon name="check" /> Done
                 </p>
-                <Button onClick={() => setRunning(true)}>See my sets</Button>
+                <Button onClick={() => setRunning(true)}>See my workout</Button>
               </div>
             ) : (
               <button type="button" onClick={() => setRunning(true)} className="mt-5 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
@@ -700,6 +806,10 @@ function TodayTab({
                           <p className="text-sm text-dim">
                             {m.muscleGroup} · {m.setsReps} · rest {m.rest}
                           </p>
+                          {(() => {
+                            const prev = lastSets(workouts, day.iso, m.name);
+                            return prev ? <p className="mt-1 text-sm text-amber">Last time: {prev.sets.filter(isLogged).map(setText).join(', ')}</p> : null;
+                          })()}
                         </li>
                       ))}
                     </ol>
