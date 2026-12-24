@@ -1422,24 +1422,52 @@ function KitPicker({ title, value, onChange }: { title: string; value: Equipment
   );
 }
 
-function SettingsTab({ profile, patch, targets, data, restore }: { profile: UserProfile; patch: Patch; targets: Targets; data: AppData; restore: (d: AppData) => void }) {
+function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; patch: Patch; targets: Targets; data: AppData; restore: (d: AppData) => void }) {
+  // Changes are made to a draft first, then applied to the whole plan with one button.
+  const [draft, setDraft] = useState<UserProfile>(profile);
+  const [message, setMessage] = useState('');
+  useEffect(() => setDraft(profile), [profile]);
+  const edit: Patch = (p) => {
+    setMessage('');
+    setDraft((prev) => sanitiseProfile({ ...prev, ...p }));
+  };
+  const changed = JSON.stringify(draft) !== JSON.stringify(profile);
+  const before = calcTargets(profile);
+  const targets = calcTargets(draft);
+  const apply = () => {
+    const notes: string[] = [];
+    if (targets.work.kcal !== before.work.kcal) notes.push(`work-day food ${num(before.work.kcal)} → ${num(targets.work.kcal)} kcal`);
+    if (targets.home.kcal !== before.home.kcal) notes.push(`home-day food ${num(before.home.kcal)} → ${num(targets.home.kcal)} kcal`);
+    if (JSON.stringify(draft.workEquipment) !== JSON.stringify(profile.workEquipment) || JSON.stringify(draft.homeEquipment) !== JSON.stringify(profile.homeEquipment) || draft.jointFriendly !== profile.jointFriendly)
+      notes.push('every workout now uses the equipment you picked');
+    if (draft.rotation !== profile.rotation || draft.firstShift !== profile.firstShift || draft.startDate !== profile.startDate) notes.push('all 70 days rearranged around your rota');
+    if (draft.shiftStart !== profile.shiftStart || draft.shiftHours !== profile.shiftHours) notes.push('meal, workout and bed times moved to fit your shift');
+    if (draft.cateringMode !== profile.cateringMode) notes.push(draft.cateringMode === 'self_catered' ? 'shift meals are now recipes you cook' : 'shift meals now follow the canteen guide');
+    patch(draft);
+    setMessage(`Plan updated: ${notes.length ? notes.join('; ') : 'all 70 days rebuilt'}.`);
+    window.scrollTo(0, 0);
+  };
+  const KcalLine = ({ name, now, was, colour }: { name: string; now: Macros; was: Macros; colour: string }) => (
+    <div>
+      <dt className={`font-semibold ${colour}`}>{name}</dt>
+      <dd className="display text-2xl sm:text-3xl">{num(now.kcal)} kcal</dd>
+      <dd className="text-sm text-dim">{now.protein} g protein</dd>
+      {changed && now.kcal !== was.kcal && <dd className="text-sm text-amber">Was {num(was.kcal)}</dd>}
+    </div>
+  );
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="mx-auto max-w-2xl space-y-4 pb-24">
       <h1 className="display text-4xl sm:text-5xl">Me</h1>
+      {message && (
+        <p role="status" className="flex items-start gap-3 rounded border border-amber bg-plate p-4">
+          <Icon name="check" className="mt-0.5 h-5 w-5 shrink-0 text-amber" />
+          {message}
+        </p>
+      )}
       <Panel>
         <dl className="grid grid-cols-2 gap-4">
-          {(
-            [
-              ['Day at work', targets.work, 'text-amber'],
-              ['Day at home', targets.home, 'text-steel']
-            ] as [string, Macros, string][]
-          ).map(([name, m, colour]) => (
-            <div key={name}>
-              <dt className={`font-semibold ${colour}`}>{name}</dt>
-              <dd className="display text-2xl sm:text-3xl">{num(m.kcal)} kcal</dd>
-              <dd className="text-sm text-dim">{m.protein} g protein</dd>
-            </div>
-          ))}
+          <KcalLine name="Day at work" now={targets.work} was={before.work} colour="text-amber" />
+          <KcalLine name="Day at home" now={targets.home} was={before.home} colour="text-steel" />
         </dl>
         {targets.floored && (
           <p className="mt-4 rounded border border-amber p-3 text-sm">
@@ -1452,44 +1480,57 @@ function SettingsTab({ profile, patch, targets, data, restore }: { profile: User
           </p>
         )}
       </Panel>
+      <p className="text-sm text-dim">Change anything below, then tap Update my plan. Your workouts, food, times and printable logbook all change to match.</p>
       <More title="About you">
-        <BodyFields profile={profile} patch={patch} />
+        <BodyFields profile={draft} patch={edit} />
+      </More>
+      <More title="Your rota">
+        <RotaFields profile={draft} patch={edit} />
       </More>
       <More title="Your shifts">
-        <WorkFields profile={profile} patch={patch} />
+        <WorkFields profile={draft} patch={edit} />
         <div className="mt-5 grid grid-cols-2 gap-4">
           <label className="block text-dim">
             <span className="mb-1 block">Shift starts</span>
             <input
               type="time"
               className="field"
-              value={profile.shiftStart}
+              value={draft.shiftStart}
               onChange={(e) => {
-                if (e.target.value) patch({ shiftStart: e.target.value });
+                if (e.target.value) edit({ shiftStart: e.target.value });
               }}
             />
           </label>
-          <NumberField label="Shift hours" value={profile.shiftHours} limits={LIMITS.shiftHours} step={0.5} onChange={(shiftHours) => patch({ shiftHours })} />
-
-          <NumberField label="Steps on leave" value={profile.homeSteps} limits={LIMITS.homeSteps} onChange={(homeSteps) => patch({ homeSteps })} />
+          <NumberField label="Shift hours" value={draft.shiftHours} limits={LIMITS.shiftHours} step={0.5} onChange={(shiftHours) => edit({ shiftHours })} />
         </div>
       </More>
       <More title="Gym equipment">
         <button
           type="button"
           role="switch"
-          aria-checked={profile.jointFriendly}
-          onClick={() => patch({ jointFriendly: !profile.jointFriendly })}
-          className={`mb-5 flex w-full items-center gap-4 rounded border-2 p-3 text-left ${profile.jointFriendly ? 'border-amber bg-carbon' : 'border-rail'}`}
+          aria-checked={draft.jointFriendly}
+          onClick={() => edit({ jointFriendly: !draft.jointFriendly })}
+          className={`mb-5 flex w-full items-center gap-4 rounded border-2 p-3 text-left ${draft.jointFriendly ? 'border-amber bg-carbon' : 'border-rail'}`}
         >
           <span className="flex-1 font-semibold">Go easy on my knees, elbows and back</span>
-          <span className="font-semibold">{profile.jointFriendly ? 'On' : 'Off'}</span>
+          <span className="font-semibold">{draft.jointFriendly ? 'On' : 'Off'}</span>
         </button>
         <div className="space-y-6">
-          <KitPicker title="When you are away" value={profile.workEquipment} onChange={(workEquipment) => patch({ workEquipment })} />
-          <KitPicker title="At home" value={profile.homeEquipment} onChange={(homeEquipment) => patch({ homeEquipment })} />
+          <KitPicker title="When you are away" value={draft.workEquipment} onChange={(workEquipment) => edit({ workEquipment })} />
+          <KitPicker title="At home" value={draft.homeEquipment} onChange={(homeEquipment) => edit({ homeEquipment })} />
         </div>
       </More>
+      {changed && (
+        <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-30 border-t border-amber bg-plate px-5 py-3 md:bottom-0">
+          <div className="mx-auto flex max-w-2xl items-center gap-3">
+            <p className="flex-1 text-sm">Changes not applied yet</p>
+            <Button onClick={() => setDraft(profile)}>Undo</Button>
+            <Button kind="main" icon="check" onClick={apply}>
+              Update my plan
+            </Button>
+          </div>
+        </div>
+      )}
       <More title="Back up your data">
         <p className="mb-4 text-dim">Everything stays on this phone or computer. Export a backup now and then, in case you lose it or clear your browser.</p>
         <div className="flex flex-wrap gap-x-3">
