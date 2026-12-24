@@ -385,7 +385,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
       </table>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '2mm' }}>
-        {['Creatine 5 g', 'Vitamin D3', 'Omega-3', day.session ? 'Whey after training' : 'Whey', 'Magnesium at bedtime'].map((s) => (
+        {['Creatine 5 g', 'Vitamin D3 10 µg', 'Omega-3 (optional)', ...(day.session ? ['Caffeine before training (optional)'] : [])].map((s) => (
           <span key={s} style={{ display: 'flex', gap: '1.3mm', alignItems: 'center' }}>
             <span className="tick" />
             {s}
