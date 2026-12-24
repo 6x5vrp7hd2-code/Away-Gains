@@ -393,6 +393,43 @@ const setText = (s: SetEntry): string => (s.kg ? `${s.kg} kg × ${s.reps}` : `${
 const volume = (sets: SetEntry[]): number => sets.filter(isLogged).reduce((n, s) => n + (Number(s.kg) || 0) * (Number(s.reps) || 0), 0);
 const repTotal = (sets: SetEntry[]): number => sets.filter(isLogged).reduce((n, s) => n + (Number(s.reps) || 0), 0);
 
+/** Previous and today side by side, one row per set. */
+function SetTable({ planned, today, prev, current }: { planned: number; today: SetEntry[]; prev: SetEntry[]; current?: number }) {
+  const rows = Math.max(planned, today.filter(isLogged).length, prev.length);
+  const kg = (e?: SetEntry) => (e && isLogged(e) ? (e.kg ? `${e.kg} kg` : 'Body') : '–');
+  const reps = (e?: SetEntry) => (e && isLogged(e) ? e.reps : '–');
+  const cell = 'border border-white/10 px-2 py-1.5';
+  return (
+    <table className="mt-3 w-full border-collapse text-center text-sm tabular-nums">
+      <thead>
+        <tr>
+          <th className={`${cell} border-t-0 border-l-0`} />
+          <th colSpan={2} className={`${cell} bg-raised font-semibold text-dim`}>Previous</th>
+          <th colSpan={2} className={`${cell} bg-raised font-semibold text-amber`}>Today</th>
+        </tr>
+        <tr className="text-dim">
+          <th className={`${cell} text-left font-semibold`}>Set</th>
+          <th className={`${cell} font-normal`}>Weight</th>
+          <th className={`${cell} font-normal`}>Reps</th>
+          <th className={`${cell} font-normal`}>Weight</th>
+          <th className={`${cell} font-normal`}>Reps</th>
+        </tr>
+      </thead>
+      <tbody>
+        {Array.from({ length: rows }, (_, i) => (
+          <tr key={i} className={i === current ? 'bg-amber/10' : ''}>
+            <td className={`${cell} text-left font-semibold`}>{i + 1}</td>
+            <td className={`${cell} text-dim`}>{kg(prev[i])}</td>
+            <td className={`${cell} text-dim`}>{reps(prev[i])}</td>
+            <td className={`${cell} font-semibold`}>{kg(today[i])}</td>
+            <td className={`${cell} font-semibold`}>{reps(today[i])}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Every exercise with its sets, against the last time it was done. */
 function Summary({
   moves, log, history, onEdit, onClose
@@ -435,24 +472,8 @@ function Summary({
               <p className="font-semibold leading-tight">{m.name}</p>
               <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${verdict === 'Beat last time' ? 'bg-amber text-carbon' : 'bg-raised text-dim'}`}>{verdict}</span>
             </div>
-            <table className="mt-3 w-full text-sm">
-              <thead>
-                <tr className="text-left text-dim">
-                  <th className="pb-1 font-normal">Set</th>
-                  <th className="pb-1 font-normal">Today</th>
-                  <th className="pb-1 font-normal">{last ? `Last time (${formatDate(last.iso)})` : 'Last time'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: Math.max(sets.length, prev.length, 1) }, (_, i) => (
-                  <tr key={i} className="border-t border-white/10">
-                    <td className="py-1.5 text-dim">{i + 1}</td>
-                    <td className="py-1.5 font-semibold">{sets[i] ? setText(sets[i]) : '–'}</td>
-                    <td className="py-1.5 text-dim">{prev[i] ? setText(prev[i]) : '–'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <SetTable planned={m.sets} today={sets} prev={prev} />
+            {last && <p className="mt-1 text-xs text-dim">Previous: {formatDate(last.iso)}</p>}
           </li>
         ))}
       </ul>
@@ -626,7 +647,7 @@ function Workout({
           {exDone ? (
             <div className="mt-6 rounded border border-amber p-4">
               <p className="font-semibold">All {move.sets} sets done.</p>
-              <p className="text-dim">{sets.filter(isLogged).map((s) => (s.kg ? `${s.kg} kg × ${s.reps}` : `${s.reps}`)).join(', ')}</p>
+              <SetTable planned={move.sets} today={sets} prev={last?.sets.filter(isLogged) ?? []} />
             </div>
           ) : (
             <>
@@ -659,6 +680,7 @@ function Workout({
                 Done set
               </button>
               <p className="mt-3 text-center text-sm text-dim">Leave the weight blank for bodyweight. Rest {move.rest} after each set.</p>
+              <SetTable planned={move.sets} today={sets} prev={last?.sets.filter(isLogged) ?? []} current={setIdx} />
             </>
           )}
           {ex < moves.length - 1 && (
@@ -806,10 +828,7 @@ function TodayTab({
                           <p className="text-sm text-dim">
                             {m.muscleGroup} · {m.setsReps} · rest {m.rest}
                           </p>
-                          {(() => {
-                            const prev = lastSets(workouts, day.iso, m.name);
-                            return prev ? <p className="mt-1 text-sm text-amber">Last time: {prev.sets.filter(isLogged).map(setText).join(', ')}</p> : null;
-                          })()}
+                          <SetTable planned={m.sets} today={log.sets[m.name] ?? []} prev={lastSets(workouts, day.iso, m.name)?.sets.filter(isLogged) ?? []} />
                         </li>
                       ))}
                     </ol>
