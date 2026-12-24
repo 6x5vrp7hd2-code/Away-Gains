@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from './data/equipmentMap';
+import { GALLEY_FOOD_DATABASE, KB_CUES, WORKOUT_TEMPLATES, kbCircuit } from './data/equipmentMap';
 import type { EquipmentItem, SessionId } from './data/equipmentMap';
 import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
 import { FormFigure, Icon } from './components/Art';
@@ -11,11 +11,11 @@ import { LogoMark, Wordmark } from './components/Logo';
 import { Welcome } from './components/Welcome';
 import {
   EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, buildSchedule, calcTargets,
-  cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, isIsoDate, lastSets, loadData, makeBackup, menuForWeek,
+  KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, isIsoDate, lastSets, loadData, makeBackup, menuForWeek,
   movementsFor, parseBackup, portionText, sanitiseProfile, saveData, scaleMenu, shoppingList, todayIso
 } from './lib/engine';
 import type {
-  AppData, DayPlan, GalleyLogs, Macros, MenuChoice, Movement, SessionLog, SetEntry, Targets, UserProfile,
+  AppData, DayPlan, GalleyLogs, LogKey, Macros, MenuChoice, Movement, SessionLog, SetEntry, Targets, UserProfile,
   WorkoutLogs
 } from './lib/engine';
 
@@ -334,12 +334,14 @@ function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Pat
 
 /** Names people use, instead of the short codes in the printed logbook. */
 const WORKOUT_NAME: Record<SessionId, string> = {
-  push: 'Push: chest, shoulders, triceps',
-  pull: 'Pull: back, biceps',
-  legs: 'Legs and core'
+  chest_biceps: 'Chest and biceps',
+  shoulders_triceps: 'Shoulders and triceps',
+  back: 'Back',
+  legs: 'Legs',
+  core: 'Core'
 };
-const WORKOUT_SHORT: Record<SessionId, string> = { push: 'Push day', pull: 'Pull day', legs: 'Leg day' };
-const WORKOUT_WORD: Record<SessionId, string> = { push: 'Push', pull: 'Pull', legs: 'Legs' };
+const WORKOUT_SHORT = WORKOUT_NAME;
+const WORKOUT_WORD: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core' };
 const PLACE = { shift: 'At work', leave: 'At home' } as const;
 
 const isLogged = (s: SetEntry): boolean => s.reps !== '';
@@ -485,6 +487,130 @@ function Summary({
         <button type="button" onClick={onClose} className="min-h-[56px] flex-[2] rounded bg-amber font-bold text-carbon hover:bg-white">
           Back to today
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** 30 minutes non-stop: 5 movements x 6 rounds, 50 seconds work and 10 seconds to switch. */
+function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: boolean; onDone: () => void; onClose: () => void }) {
+  const WORK = 50;
+  const SWITCH = 10;
+  const ROUNDS = 6;
+  const slots = moves.length * ROUNDS;
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [pausedAt, setPausedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [finished, setFinished] = useState(done);
+  useEffect(() => {
+    if (!startedAt || pausedAt || finished) return;
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [startedAt, pausedAt, finished]);
+  const elapsed = startedAt ? Math.floor(((pausedAt ?? now) - startedAt) / 1000) : 0;
+  const slot = Math.min(slots - 1, Math.floor(elapsed / (WORK + SWITCH)));
+  const into = elapsed - slot * (WORK + SWITCH);
+  const working = into < WORK;
+  const left = working ? WORK - into : WORK + SWITCH - into;
+  const move = moves[slot % moves.length];
+  const next = moves[(slot + 1) % moves.length];
+  const round = Math.floor(slot / moves.length) + 1;
+  const last = useRef<{ v: number }>({ v: -1 });
+  useEffect(() => {
+    if (startedAt && !finished && elapsed >= slots * (WORK + SWITCH) - SWITCH) {
+      setFinished(true);
+      onDone();
+    }
+    const key = slot * 2 + (working ? 0 : 1);
+    const box = last.current;
+    if (startedAt && box && key !== box.v) {
+      box.v = key;
+      if ('vibrate' in navigator) navigator.vibrate?.(working ? [200] : [100, 80, 100]);
+    }
+  }, [elapsed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, []);
+  const finish = () => {
+    setFinished(true);
+    onDone();
+  };
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Kettlebell circuit" className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-carbon text-white">
+      <div className="flex items-center justify-between px-5 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
+        <button type="button" onClick={onClose} className="min-h-[44px] pr-4 font-semibold text-dim hover:text-white">
+          Close
+        </button>
+        <p className="font-semibold">Kettlebell circuit</p>
+        {finished ? (
+          <span className="w-16" />
+        ) : (
+          <button type="button" onClick={finish} className="min-h-[44px] rounded bg-raised px-4 font-semibold text-amber hover:bg-rail">
+            Finished
+          </button>
+        )}
+      </div>
+      <div className="mx-auto w-full max-w-md flex-1 px-5 pb-10">
+        {finished ? (
+          <div className="pt-10 text-center">
+            <span className="mx-auto mb-6 grid h-20 w-20 place-items-center rounded-full bg-amber text-carbon">
+              <Icon name="check" className="h-10 w-10" />
+            </span>
+            <h2 className="display text-4xl">Circuit done</h2>
+            <p className="mt-3 text-dim">Saved. Now have breakfast with plenty of water.</p>
+            <button type="button" onClick={onClose} className="mt-8 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">
+              Back to today
+            </button>
+          </div>
+        ) : !startedAt ? (
+          <>
+            <h2 className="display mt-4 text-3xl">30 minutes, non-stop</h2>
+            <p className="mt-2 text-dim">5 movements, 50 seconds each, 10 seconds to switch. Go round 6 times. Your phone buzzes at each change.</p>
+            <ol className="mt-5 space-y-2">
+              {moves.map((m, i) => (
+                <li key={m} className="card p-3">
+                  <p className="font-semibold">
+                    {i + 1}. {m}
+                  </p>
+                  <p className="text-sm text-dim">{KB_CUES[m]}</p>
+                </li>
+              ))}
+            </ol>
+            <button type="button" onClick={() => { setStartedAt(Date.now()); setNow(Date.now()); }} className="mt-6 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
+              Start circuit
+            </button>
+          </>
+        ) : (
+          <div className="pt-6 text-center">
+            <p className="text-dim">
+              Round {round} of {ROUNDS} · movement {(slot % moves.length) + 1} of {moves.length}
+            </p>
+            <p className={`mt-6 text-lg font-semibold ${working ? 'text-amber' : 'text-dim'}`}>{working ? 'Go' : 'Switch to'}</p>
+            <h2 className="display mt-1 text-3xl leading-tight">{working ? move : next}</h2>
+            <p className="display my-6 text-8xl tabular-nums">{clock(left)}</p>
+            <p className="text-dim">{KB_CUES[working ? move : next]}</p>
+            {working && <p className="mt-4 text-sm text-dim">Next: {next}</p>}
+            <div className="mt-8 h-1.5 rounded-full bg-rail">
+              <div className="h-1.5 rounded-full bg-amber" style={{ width: `${Math.min(100, (elapsed / (slots * (WORK + SWITCH))) * 100)}%` }} />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (pausedAt) {
+                  setStartedAt((s) => (s ?? Date.now()) + (Date.now() - pausedAt));
+                  setPausedAt(null);
+                  setNow(Date.now());
+                } else setPausedAt(Date.now());
+              }}
+              className="mt-8 min-h-[56px] w-full rounded bg-raised font-semibold hover:bg-rail"
+            >
+              {pausedAt ? 'Carry on' : 'Pause'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -706,16 +832,18 @@ function TodayTab({
   schedule: DayPlan[];
   galleyLog: Record<string, number>;
   onGalley: (log: Record<string, number>) => void;
-  onLog: (iso: string, session: SessionId, log: SessionLog) => void;
+  onLog: (iso: string, session: LogKey, log: SessionLog) => void;
   onToday: () => void;
   picked: boolean;
 }) {
   const [session, setSession] = useState<SessionId | null>(day.session);
   const [gym, setGym] = useState<'work' | 'home'>(day.gym);
   const [running, setRunning] = useState(false);
+  const [kbRunning, setKbRunning] = useState(false);
+  const kbDone = Boolean(workouts[day.iso]?.[KB_LOG]?.done);
 
   const log: SessionLog = (session && workouts[day.iso]?.[session]) || { done: false, sets: {} };
-  const moves = session ? movementsFor(session, gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly) : [];
+  const moves = session ? movementsFor(session, gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round) : [];
   const express = day.express && session === day.session;
   const setsPlanned = moves.reduce((n, m) => n + m.sets, 0);
   const setsLogged = moves.reduce((n, m) => n + Math.min(m.sets, (log.sets[m.name] ?? []).filter(isLogged).length), 0);
@@ -725,8 +853,8 @@ function TodayTab({
   const menu = day.type === 'shift' ? scaleMenu(menuForWeek(profile.menu, day.week), food) : scaleMenu('leave', food);
   const list = shoppingList(profile, targets, schedule.filter((d) => d.week === day.week));
   const isToday = day.iso === today;
-  const times = dayTimes(profile, { type: day.type, express });
-  const plan = dailyPlan(profile, targets, { type: day.type, express }, menu, RECIPES[menu.id], Boolean(session), canteen);
+  const times = dayTimes(profile, { type: day.type, express, kb: day.kb });
+  const plan = dailyPlan(profile, targets, { type: day.type, express, kb: day.kb }, menu, RECIPES[menu.id], Boolean(session), canteen);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -745,6 +873,23 @@ function TodayTab({
         </p>
       </header>
 
+      {day.kb != null && times.kb && (
+        <section className="card flex items-center justify-between gap-4 p-5">
+          <div>
+            <p className="text-dim">{times.kb} · 30 minutes</p>
+            <p className="text-xl font-semibold">Kettlebell circuit</p>
+          </div>
+          {kbDone ? (
+            <p className="flex items-center gap-2 font-semibold text-amber">
+              <Icon name="check" /> Done
+            </p>
+          ) : (
+            <Button kind="main" onClick={() => setKbRunning(true)}>
+              Start
+            </Button>
+          )}
+        </section>
+      )}
       <section className="card p-5 sm:p-6">
         {session ? (
           <>
@@ -781,7 +926,7 @@ function TodayTab({
         </p>
         <ol className="space-y-3">
           {plan.map((step) => {
-            const open = step.kind === 'meal' || step.kind === 'workout';
+            const open = step.kind === 'meal' || step.kind === 'workout' || step.kind === 'kb';
             const body = (
               <div className="pb-4 pl-[68px] pr-2">
                 {step.lines.map((l) => (
@@ -815,6 +960,25 @@ function TodayTab({
                         <li key={x}>{x}</li>
                       ))}
                     </ul>
+                  </>
+                )}
+                {step.kind === 'kb' && step.moves && (
+                  <>
+                    <ol className="mt-3 space-y-2">
+                      {step.moves.map((m, i) => (
+                        <li key={m} className="rounded bg-raised p-3">
+                          <p className="font-semibold">
+                            {i + 1}. {m}
+                          </p>
+                          <p className="text-sm text-dim">{KB_CUES[m]}</p>
+                        </li>
+                      ))}
+                    </ol>
+                    {!kbDone && (
+                      <button type="button" onClick={() => setKbRunning(true)} className="mt-3 min-h-[52px] w-full rounded bg-amber font-bold text-carbon hover:bg-white">
+                        Start circuit
+                      </button>
+                    )}
                   </>
                 )}
                 {step.kind === 'workout' && session && (
@@ -858,7 +1022,7 @@ function TodayTab({
             if (step.kind === 'workout' && !session) return null;
             return (
               <li key={step.title + step.time} className="card">
-                <details className="more" open={step.kind === 'workout'}>
+                <details className="more" open={step.kind === 'workout' || step.kind === 'kb'}>
                   <summary className="flex min-h-[60px] cursor-pointer items-center gap-3 px-3 py-2">
                     {head}
                     {step.meal && <span className="text-sm text-dim">{Math.round(step.meal.macros.kcal)} kcal</span>}
@@ -934,6 +1098,17 @@ function TodayTab({
         </More>
       </div>
 
+      {kbRunning && day.kb != null && (
+        <KbCircuit
+          moves={kbCircuit(day.kb)}
+          done={kbDone}
+          onDone={() => onLog(day.iso, KB_LOG, { done: true, sets: {} })}
+          onClose={() => {
+            setKbRunning(false);
+            window.scrollTo(0, 0);
+          }}
+        />
+      )}
       {running && session && (
         <Workout
           title={WORKOUT_SHORT[session]}
@@ -1084,7 +1259,7 @@ function PlanTab({
       </header>
       <div className="card p-4 sm:p-6">
         <p className="mb-4 text-dim">
-          <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home. Tap a day to open it.
+          <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home. KB marks a 5am kettlebell circuit. Tap a day to open it.
         </p>
       <div className="grid grid-cols-7 gap-1 text-center text-sm text-dim sm:gap-2">
         {weeks[0].map((d) => (
@@ -1112,6 +1287,7 @@ function PlanTab({
                 >
                   <span className="text-xs">{d.day}</span>
                   <span className="text-xs font-semibold leading-none sm:text-base">{d.session ? WORKOUT_WORD[d.session] : 'Rest'}</span>
+                  {d.kb != null && !finished && <span className="absolute right-0.5 top-0.5 rounded-sm bg-carbon px-0.5 text-[9px] font-bold leading-tight text-amber">KB</span>}
                   {finished && (
                     <span className="absolute right-0.5 top-0.5 grid h-5 w-5 place-items-center rounded bg-carbon text-white">
                       <Icon name="check" className="h-4 w-4" />
@@ -1487,7 +1663,7 @@ export default function App() {
 
   const done = useMemo(() => {
     const inPlan = new Set(schedule.map((d) => d.iso));
-    return new Set(Object.keys(workouts).filter((iso) => inPlan.has(iso) && Object.values(workouts[iso]).some((l) => l?.done)));
+    return new Set(Object.keys(workouts).filter((iso) => inPlan.has(iso) && Object.entries(workouts[iso]).some(([k, l]) => k !== KB_LOG && l?.done)));
   }, [workouts, schedule]);
 
   const patch = (p: Partial<UserProfile>) => setProfile((prev) => sanitiseProfile({ ...prev, ...p }));

@@ -1,5 +1,6 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
-import type { EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
+import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
+import { kbCircuit } from '../data/equipmentMap';
 import { FOODS, MENUS } from '../data/menus';
 import type { Aisle, FoodId, MealSlot, MenuId, Scale } from '../data/menus';
 
@@ -166,13 +167,14 @@ export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining'>
 /**
  * Daily energy = resting (Mifflin-St Jeor) x 1.25 + steps + lifting, then a deficit or surplus.
  * Steps cost 0.00048 kcal per kg each. A one-hour lifting session costs 2.5 kcal per kg above rest,
+ * and the two 30-minute kettlebell circuits a week add about 1 kcal per kg a day on average,
  * averaged over the block so the target is the same every shift day.
  * The deficit never exceeds 20% of daily energy (25% for faster fat loss).
  */
 export function calcTargets(p: UserProfile): Targets {
   const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'male' ? 5 : -161);
   const energy = (steps: number, block: 'shift' | 'leave') =>
-    bmr * 1.25 + steps * 0.00048 * p.weightKg + 2.5 * p.weightKg * trainingShare(p, block);
+    bmr * 1.25 + steps * 0.00048 * p.weightKg + 2.5 * p.weightKg * trainingShare(p, block) + p.weightKg;
   const applyGoal = (tdee: number, surplus: number): number => {
     if (p.goal === 'lean_bulk') return tdee + surplus;
     return p.goal === 'fat_loss' ? tdee - Math.min(580, tdee * 0.25) : tdee - Math.min(400, tdee * 0.2);
@@ -206,9 +208,18 @@ export function calcTargets(p: UserProfile): Targets {
 /* 70-day schedule                                                     */
 /* ------------------------------------------------------------------ */
 
-export const SESSION_CODE: Record<SessionId, string> = { push: 'Push', pull: 'Pull', legs: 'Legs' };
-export const SESSION_SHORT: Record<SessionId, string> = { push: 'Push day', pull: 'Pull day', legs: 'Leg day' };
-const SESSION_ORDER: SessionId[] = ['push', 'pull', 'legs'];
+export const SESSION_CODE: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core' };
+export const SESSION_SHORT: Record<SessionId, string> = {
+  chest_biceps: 'Chest and biceps',
+  shoulders_triceps: 'Shoulders and triceps',
+  back: 'Back',
+  legs: 'Legs',
+  core: 'Core'
+};
+const SESSION_ORDER: SessionId[] = ['chest_biceps', 'legs', 'shoulders_triceps', 'back', 'core'];
+/** Log key for the 5am kettlebell circuit. */
+export const KB_LOG = 'kb_am' as const;
+export type LogKey = SessionId | typeof KB_LOG;
 
 export interface DayPlan {
   /** 1 to 70. */
@@ -224,13 +235,17 @@ export interface DayPlan {
   /** Short early session on the last shift before leave. */
   express: boolean;
   gym: 'work' | 'home';
+  /** How many times this workout has come round before (0 = first). Picks the exercise variations. */
+  round: number;
+  /** Number of the 5am kettlebell circuit on this day, or null. Two a week. */
+  kb: number | null;
 }
 
 /**
  * On shift: 2 days on, 1 day off. A lifting day that lands on the last shift becomes a 45-minute express session.
  * On leave: blocks under 7 days are full recovery. Longer blocks keep the first two days and
  * the last day clear, with 2-on-1-off home sessions between them.
- * Sessions carry on in order (push, pull, legs) across the whole 70 days.
+ * Sessions carry on in order (chest, legs, shoulders, back, core) across the whole 70 days.
  */
 const trainsOn = (pos: number, on: number, off: number, leaveTraining: boolean): boolean => {
   if (pos < on) return pos % 3 !== 2;
@@ -259,7 +274,9 @@ export function buildSchedule(
       weekday: WEEKDAYS[weekdayIndex(iso)],
       type: onShift ? 'shift' : 'leave',
       blockDay: onShift ? pos + 1 : leavePos + 1,
-      session: trains ? SESSION_ORDER[count % 3] : null,
+      session: trains ? SESSION_ORDER[count % 5] : null,
+      round: Math.floor(count / 5),
+      kb: i % 7 === 1 || i % 7 === 4 ? Math.floor(i / 7) * 2 + (i % 7 === 1 ? 0 : 1) : null,
       express: trains && onShift && pos === on - 1,
       gym: onShift ? 'work' : 'home'
     });
@@ -290,25 +307,36 @@ export const templateFor = (id: SessionId): WorkoutTemplate => {
 };
 
 /** One entry per movement. Paired slots such as "Press + Curls" become two, so each gets its own log. */
-export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFriendly: boolean): Movement[] {
-  return templateFor(id).exercises.flatMap((ex) => {
+export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFriendly: boolean, round = 0): Movement[] {
+  const t = templateFor(id);
+  const chosen: BodyPartExercise[] = [t.main(round)];
+  const names = new Set([t.main(round).pickExercise(equipment, jointFriendly)]);
+  t.groups.forEach(({ pool, count }) => {
+    let added = 0;
+    for (let k = 0; k < pool.length && added < count; k++) {
+      const item = pool[(round * (count + 1) + k) % pool.length];
+      const name = item.pickExercise(equipment, jointFriendly);
+      if (!name || names.has(name)) continue;
+      names.add(name);
+      chosen.push(item);
+      added++;
+    }
+  });
+  return chosen.flatMap((ex) => {
     const picked = ex.pickExercise(equipment, jointFriendly);
-    return !picked ? [] : picked
-      .split(' + ')
-      .map((part, i) => {
-        // Dead bugs share a slot with calf raises but are counted per side.
-        const setsReps = /Dead Bug/.test(part) ? '3 × 10/side' : ex.setsReps;
-        const bracket = part.match(/\(([^)]+)\)/);
-        return {
-          name: part.replace(/\s*\([^)]+\)/, '').trim(),
-          detail: bracket ? bracket[1] : '',
-          muscleGroup: ex.muscleGroup,
-          setsReps,
-          sets: parseInt(setsReps, 10) || 3,
-          rest: ex.rest,
-          cue: i === 0 ? ex.leaveTopUpNote : ''
-        };
-      });
+    if (!picked) return [];
+    const bracket = picked.match(/\(([^)]+)\)/);
+    return [
+      {
+        name: picked.replace(/\s*\([^)]+\)/, '').trim(),
+        detail: bracket ? bracket[1] : '',
+        muscleGroup: ex.muscleGroup,
+        setsReps: ex.setsReps,
+        sets: parseInt(ex.setsReps, 10) || 3,
+        rest: ex.rest,
+        cue: ex.leaveTopUpNote
+      }
+    ];
   });
 }
 
@@ -425,13 +453,27 @@ export interface DayTimes {
   bed: string;
   /** Hours of sleep the times allow. */
   sleep: number;
+  /** Start of the kettlebell circuit, on circuit days. */
+  kb: string | null;
 }
+
+type DayKind = Pick<DayPlan, 'type' | 'express'> & { kb?: number | null };
 
 /**
  * Times are worked out in minutes from waking, so they stay in order across midnight.
  * Aims for 8.5 hours in bed; long shifts with an evening workout can squeeze that.
  */
-function dayMinutes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>) {
+function dayMinutes(p: UserProfile, day: DayKind) {
+  const m = baseMinutes(p, day);
+  if (day.kb == null) return { ...m, kb: null as number | null };
+  // Day workers: 05:00, or 40 minutes before breakfast if that is earlier. Night workers: first thing after waking.
+  const kb = m.wake >= 240 && m.wake <= 480 ? Math.min(300, m.Breakfast - 40) : m.wake;
+  const wake = Math.min(m.wake, kb - 15);
+  const bed = Math.max(wake + 930, m.Evening + 30);
+  return { ...m, wake, bed, kb };
+}
+
+function baseMinutes(p: UserProfile, day: DayKind) {
   if (day.type === 'leave') {
     const wake = 7 * 60 + 30;
     return { wake, Breakfast: wake + 30, Break: wake + 180, gym: wake + 150, Lunch: wake + 270, Snack: wake + 480, Dinner: wake + 660, Evening: wake + 810, bed: wake + 900 };
@@ -456,7 +498,7 @@ function dayMinutes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>) {
   };
 }
 
-export function dayTimes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>): DayTimes {
+export function dayTimes(p: UserProfile, day: DayKind): DayTimes {
   const m = dayMinutes(p, day);
   return {
     wake: toClock(m.wake),
@@ -468,7 +510,8 @@ export function dayTimes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>)
     Evening: toClock(m.Evening),
     gym: toClock(m.gym),
     bed: toClock(m.bed),
-    sleep: Math.round(((m.wake + 1440 - m.bed) / 60) * 2) / 2
+    sleep: Math.round(((m.wake + 1440 - m.bed) / 60) * 2) / 2,
+    kb: m.kb == null ? null : toClock(m.kb)
   };
 }
 
@@ -477,7 +520,9 @@ export interface PlanStep {
   /** Minutes from waking, for sorting. */
   at: number;
   title: string;
-  kind: 'wake' | 'meal' | 'workout' | 'walk' | 'bed';
+  kind: 'wake' | 'meal' | 'workout' | 'kb' | 'walk' | 'bed';
+  /** Movements of a kettlebell circuit. */
+  moves?: string[];
   lines: string[];
   meal?: ScaledMeal;
   recipe?: string[];
@@ -497,7 +542,7 @@ const MEAL_TITLE: Record<MealSlot, string> = {
 export function dailyPlan(
   p: UserProfile,
   t: Targets,
-  day: Pick<DayPlan, 'type' | 'express'>,
+  day: DayKind,
   menu: ScaledMenu,
   recipes: Partial<Record<MealSlot, string[]>>,
   training: boolean,
@@ -560,6 +605,21 @@ export function dailyPlan(
       supplements: supplements.length ? supplements : undefined
     });
   });
+
+  if (day.kb != null && m.kb != null) {
+    const moves = kbCircuit(day.kb);
+    out.push({
+      time: clock(m.kb),
+      at: rel(m.kb),
+      title: 'Kettlebell circuit',
+      kind: 'kb',
+      moves,
+      lines: [
+        '30 minutes non-stop: 5 movements, 50 seconds each with 10 seconds to switch. 6 rounds.',
+        'Pick a bell you could swing 20 times. Drink water first; eat breakfast after.'
+      ]
+    });
+  }
 
   if (training) {
     out.push({
@@ -653,7 +713,7 @@ export interface SessionLog {
   sets: Record<string, SetEntry[]>;
 }
 /** Date, then session. */
-export type WorkoutLogs = Record<string, Partial<Record<SessionId, SessionLog>>>;
+export type WorkoutLogs = Record<string, Partial<Record<LogKey, SessionLog>>>;
 /** Date, then galley food id, then portions. */
 export type GalleyLogs = Record<string, Record<string, number>>;
 
@@ -663,7 +723,7 @@ export interface AppData {
   galley: GalleyLogs;
 }
 
-export const emptySets = (): SetEntry[] => Array.from({ length: 4 }, () => ({ kg: '', reps: '' }));
+export const emptySets = (): SetEntry[] => Array.from({ length: 10 }, () => ({ kg: '', reps: '' }));
 
 type Dict = Record<string, unknown>;
 const isDict = (v: unknown): v is Dict => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -729,7 +789,7 @@ export function sanitiseWorkouts(raw: unknown): WorkoutLogs {
   if (!isDict(raw)) return out;
   Object.entries(raw).forEach(([iso, sessions]) => {
     if (!isIsoDate(iso) || !isDict(sessions)) return;
-    SESSION_ORDER.forEach((id) => {
+    [...SESSION_ORDER, KB_LOG].forEach((id) => {
       const log = sessions[id];
       if (!isDict(log)) return;
       const sets: Record<string, SetEntry[]> = {};

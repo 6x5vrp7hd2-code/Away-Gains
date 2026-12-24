@@ -5,6 +5,7 @@ import heroTall from '../assets/hero-tall.jpg';
 import prepPhoto from '../assets/prep.jpg';
 import { Wordmark } from './Logo';
 import { FormFigure } from './Art';
+import { kbCircuit } from '../data/equipmentMap';
 import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from '../data/menus';
 import type { Aisle } from '../data/menus';
 import {
@@ -264,12 +265,12 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
 }
 
 function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; targets: Targets; day: DayPlan; dated: boolean; n: number }) {
-  const t = dayTimes(profile, day);
+  const t = dayTimes(profile, { type: day.type, express: day.express, kb: day.kb });
   const target = day.type === 'shift' ? targets.work : targets.home;
   const galley = day.type === 'shift' && profile.cateringMode === 'employer_catered';
   const menu = menuForDay(profile, targets, day);
   const moves = day.session
-    ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly)
+    ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round)
     : [];
   const meals = galley
     ? GALLEY_PLATE.map((g) => ({ slot: g.slot, text: `${g.text}. Aim for ${Math.round(target.protein * g.share)} g protein.` }))
@@ -291,6 +292,11 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         </div>
       </div>
 
+      {day.kb != null && t.kb && (
+        <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
+          <strong>{t.kb} kettlebell circuit</strong> (50 s each, 10 s switch, 6 rounds): {kbCircuit(day.kb).map((m) => m.replace('Kettlebell ', '')).join(', ')}. ☐
+        </p>
+      )}
       {day.session ? (
         <div>
           <div style={{ marginBottom: '1.8mm' }}>
@@ -318,14 +324,15 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
             </thead>
             <tbody>
               {moves.map((m) => (
-                <tr key={m.name} style={{ height: moves.length > 5 ? '10.3mm' : '11.2mm' }}>
+                <tr key={m.name} style={{ height: day.kb != null ? (moves.length > 4 ? '7.5mm' : '9.4mm') : moves.length > 4 ? '9.6mm' : '11.2mm' }}>
                   <td style={{ padding: '0.5mm' }}>
-                    <FormFigure movement={m.name} className={moves.length > 5 ? 'pw11' : 'pw12'} />
+                    <FormFigure movement={m.name} className={day.kb != null || moves.length > 4 ? 'pw11' : 'pw12'} />
                   </td>
                   <td>
                     <strong>{m.name}</strong>
                     <br />
                     {m.setsReps}, rest {day.express ? '45 sec' : m.rest}
+                    {m.sets > 4 ? ' (sets 5–10 in Notes)' : ''}
                   </td>
                   {[1, 2, 3, 4].map((s) => (
                     <td key={s} className={s <= m.sets ? 'fill' : 'unused'} />

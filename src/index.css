@@ -255,8 +255,8 @@ h3 {
 }
 
 .a5 .ruled {
-  flex: 1 1 8mm;
-  min-height: 8mm;
+  flex: 1 1 7mm;
+  min-height: 7mm;
   border: 0.35mm solid #080808;
   border-radius: 0;
   padding: 1mm 1.5mm;

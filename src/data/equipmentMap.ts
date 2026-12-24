@@ -13,252 +13,223 @@ export interface BodyPartExercise {
   slotLabel: string;
   setsReps: string;
   rest: string;
-  /** Returns '' when the slot is skipped with this equipment. */
+  /** Returns '' when this exercise cannot be done with the equipment. */
   pickExercise: (eq: EquipmentItem[], jointFriendly: boolean) => string;
   leaveTopUpNote: string;
 }
 
 /**
- * Push, pull, legs. Each day trains one group of muscles, in a fixed order:
- * big compound lift first, then smaller muscles, then a kettlebell finisher where there is one.
+ * Five workouts, so every muscle group is trained about once a week:
+ * chest and biceps, shoulders and triceps, back, legs, core.
+ * Each opens with one main compound lift, then 2 or 3 exercises per body part
+ * picked from a pool that moves on every time the workout comes round.
  */
-export type SessionId = 'push' | 'pull' | 'legs';
+export type SessionId = 'chest_biceps' | 'shoulders_triceps' | 'back' | 'legs' | 'core';
 
 export interface WorkoutTemplate {
   id: SessionId;
   title: string;
   focus: string;
+  /** The main compound lift for this time round (0 = first time). */
+  main: (round: number) => BodyPartExercise;
+  groups: { pool: BodyPartExercise[]; count: number }[];
+  /** Kept for code that lists every exercise; the main lift plus the whole pool. */
   exercises: BodyPartExercise[];
 }
 
 const has = (eq: EquipmentItem[], ...items: EquipmentItem[]) => items.some((i) => eq.includes(i));
+type Option = [EquipmentItem | 'any', string];
+const first = (options: Option[]) => (eq: EquipmentItem[]) => options.find(([need]) => need === 'any' || has(eq, need))?.[1] ?? '';
+const ex = (muscleGroup: string, setsReps: string, rest: string, cue: string, options: Option[]): BodyPartExercise => ({
+  muscleGroup,
+  slotLabel: muscleGroup,
+  setsReps,
+  rest,
+  pickExercise: first(options),
+  leaveTopUpNote: cue
+});
 
-const SWING: BodyPartExercise = {
-  muscleGroup: 'Kettlebell finisher',
-  slotLabel: 'Kettlebell finisher',
-  setsReps: '4 × 15',
-  rest: '60 sec',
-  pickExercise: (eq) => (has(eq, 'kettlebells') ? 'Kettlebell Swings' : ''),
-  leaveTopUpNote: 'Push your hips back and snap them forward. The bell floats up to chest height; your arms only guide it.'
-};
+/* ---------------- Main lifts ---------------- */
+
+const BENCH = ex('Chest (main lift)', '4 × 6–8', '2.5 min', 'Shoulder blades squeezed together, feet planted. Lower to mid-chest for 2 seconds.', [
+  ['barbell_rack', 'Barbell Bench Press'],
+  ['dumbbells', 'Dumbbell Bench Press'],
+  ['upper_machines', 'Machine Chest Press'],
+  ['kettlebells', 'Kettlebell Floor Press'],
+  ['any', 'Push-Up']
+]);
+/** German Volume Training: 10 sets of 10 at about 60% of your best single rep. Every third time round. */
+const BENCH_GVT = ex('Chest (main lift, GVT)', '10 × 10', '90 sec', 'German Volume Training: 10 sets of 10 at about 60% of your best single lift. Keep the same weight for all 10 sets.', [
+  ['barbell_rack', 'Barbell Bench Press'],
+  ['dumbbells', 'Dumbbell Bench Press'],
+  ['upper_machines', 'Machine Chest Press'],
+  ['any', 'Push-Up']
+]);
+const PRESS = ex('Shoulders (main lift)', '4 × 6–8', '2.5 min', 'Ribs down and glutes tight so your lower back does not arch. Press straight up.', [
+  ['barbell_rack', 'Overhead Barbell Press'],
+  ['dumbbells', 'Seated Dumbbell Shoulder Press'],
+  ['upper_machines', 'Machine Shoulder Press'],
+  ['kettlebells', 'Kettlebell Shoulder Press'],
+  ['any', 'Pike Push-Up']
+]);
+const PRESS_DB = ex('Shoulders (main lift)', '4 × 8–10', '2 min', 'Sit tall against the bench. Lower to ear height.', [
+  ['dumbbells', 'Seated Dumbbell Shoulder Press'],
+  ['barbell_rack', 'Overhead Barbell Press'],
+  ['kettlebells', 'Kettlebell Shoulder Press'],
+  ['any', 'Pike Push-Up']
+]);
+const PULLDOWN = ex('Back (main lift)', '4 × 8–10', '2 min', 'Pull your elbows down to your ribs and lean back slightly. Control the way up.', [
+  ['cables', 'Lat Pulldown'],
+  ['pullup_dip', 'Pull-Up (Use a band if needed)'],
+  ['any', 'Band Lat Pulldown']
+]);
+const PULLUP = ex('Back (main lift)', '4 × 6–10', '2 min', 'Full hang at the bottom, chin over the bar at the top. Use a band or the machine if needed.', [
+  ['pullup_dip', 'Pull-Up (Use a band if needed)'],
+  ['cables', 'Lat Pulldown'],
+  ['any', 'Band Lat Pulldown']
+]);
+const SQUAT = ex('Legs (main lift)', '4 × 6–8', '3 min', 'Brace your stomach, sit down between your heels, knees follow your toes.', [
+  ['barbell_rack', 'Barbell Back Squat'],
+  ['leg_machines', 'Hack Squat or 45° Leg Press'],
+  ['kettlebells', 'Kettlebell Goblet Squat'],
+  ['dumbbells', 'Heel-Elevated Dumbbell Goblet Squat'],
+  ['any', 'Bodyweight Split Squat']
+]);
+const HACK = ex('Legs (main lift)', '4 × 8–10', '2.5 min', 'Feet shoulder width, go as deep as your hips stay tucked.', [
+  ['leg_machines', 'Hack Squat or 45° Leg Press'],
+  ['barbell_rack', 'Barbell Back Squat'],
+  ['kettlebells', 'Kettlebell Goblet Squat'],
+  ['any', 'Bodyweight Split Squat']
+]);
+const SWINGS = ex('Core (main lift)', '5 × 20', '60 sec', 'Hips back, then snap them forward. Squeeze your glutes and brace hard at the top.', [
+  ['kettlebells', 'Kettlebell Swings'],
+  ['dumbbells', 'Dumbbell Swings'],
+  ['any', 'Glute Bridge']
+]);
+
+/* ---------------- Pools that rotate ---------------- */
+
+const CHEST: BodyPartExercise[] = [
+  ex('Upper chest', '3 × 8–12', '2 min', 'Bench at about 30 degrees. Elbows slightly tucked.', [['dumbbells', 'Incline Dumbbell Press'], ['barbell_rack', 'Incline Smith Machine Press'], ['any', 'Feet-Elevated Push-Up']]),
+  ex('Chest', '3 × 12–15', '60 sec', 'Soft elbows, open wide, squeeze your chest to bring the hands together.', [['cables', 'Cable Chest Fly'], ['upper_machines', 'Pec Deck Chest Fly'], ['dumbbells', 'Dumbbell Chest Fly'], ['any', 'Wide Push-Up']]),
+  ex('Lower chest', '3 × 8–12', '90 sec', 'Lean forward slightly and lower until your shoulders are level with your elbows.', [['pullup_dip', 'Chest Dips'], ['cables', 'High-to-Low Cable Fly'], ['any', 'Push-Up']]),
+  ex('Chest', '3 × 10–12', '90 sec', 'Smooth reps, full stretch at the bottom.', [['upper_machines', 'Machine Chest Press'], ['dumbbells', 'Flat Dumbbell Press'], ['kettlebells', 'Kettlebell Floor Press'], ['any', 'Push-Up']]),
+  ex('Chest', '3 × max', '90 sec', 'Body in a straight line. Stop 1 or 2 reps before failure.', [['any', 'Push-Up']])
+];
+const BICEPS: BodyPartExercise[] = [
+  ex('Biceps', '3 × 10–12', '60 sec', 'No swinging. Lower for 2 seconds.', [['dumbbells', 'Incline Dumbbell Curl'], ['cables', 'Cable Curl'], ['kettlebells', 'Kettlebell Curl'], ['any', 'Band Curl']]),
+  ex('Biceps and forearms', '3 × 10–12', '60 sec', 'Thumbs up, elbows pinned to your sides.', [['dumbbells', 'Dumbbell Hammer Curl'], ['kettlebells', 'Kettlebell Hammer Curl'], ['cables', 'Rope Hammer Curl'], ['any', 'Band Hammer Curl']]),
+  ex('Biceps', '3 × 8–10', '90 sec', 'Stand tall, elbows still. Squeeze at the top.', [['barbell_rack', 'EZ-Bar Curl'], ['dumbbells', 'Standing Dumbbell Curl'], ['cables', 'Cable Curl'], ['any', 'Band Curl']]),
+  ex('Biceps', '3 × 12–15', '60 sec', 'Upper arm on the pad. Do not lock out hard at the bottom.', [['upper_machines', 'Machine Preacher Curl'], ['dumbbells', 'Concentration Curl'], ['cables', 'Cable Curl'], ['any', 'Band Curl']])
+];
+const SHOULDERS: BodyPartExercise[] = [
+  ex('Side shoulders', '3 × 12–15', '60 sec', 'Light weight. Lead with your elbows and stop at shoulder height.', [['dumbbells', 'Dumbbell Lateral Raise'], ['cables', 'Cable Lateral Raise'], ['any', 'Band Lateral Raise']]),
+  ex('Rear shoulders', '3 × 12–15', '60 sec', 'Pull to your forehead, elbows high. Good for shoulder health.', [['cables', 'Cable Face Pull'], ['dumbbells', 'Dumbbell Rear Delt Fly'], ['any', 'Band Pull-Apart']]),
+  ex('Front shoulders', '3 × 10–12', '60 sec', 'Raise to eye level, no swinging.', [['dumbbells', 'Dumbbell Front Raise'], ['cables', 'Cable Front Raise'], ['kettlebells', 'Kettlebell Front Raise'], ['any', 'Band Front Raise']]),
+  ex('Side shoulders', '3 × 15', '45 sec', 'Slow and controlled, cable at your side.', [['cables', 'Single-Arm Cable Lateral Raise'], ['dumbbells', 'Seated Dumbbell Lateral Raise'], ['any', 'Band Lateral Raise']]),
+  ex('Shoulders', '3 × 10', '90 sec', 'Start with palms facing you and turn them forward as you press.', [['dumbbells', 'Arnold Press'], ['kettlebells', 'Kettlebell Shoulder Press'], ['any', 'Pike Push-Up']])
+];
+const TRICEPS: BodyPartExercise[] = [
+  ex('Triceps', '3 × 10–12', '60 sec', 'Upper arms still. Only your forearms move.', [['cables', 'Cable Triceps Pressdown'], ['any', 'Band Triceps Pressdown']]),
+  ex('Triceps (long head)', '3 × 10–12', '60 sec', 'Elbows point up and stay close. Deep stretch at the bottom.', [['cables', 'Overhead Rope Triceps Extension'], ['dumbbells', 'Dumbbell Overhead Triceps Extension'], ['kettlebells', 'Kettlebell Overhead Triceps Extension'], ['any', 'Band Overhead Triceps Extension']]),
+  ex('Triceps', '3 × 8–12', '90 sec', 'Upright body to keep the work on your triceps.', [['pullup_dip', 'Triceps Dips'], ['dumbbells', 'Dumbbell Skull Crusher'], ['any', 'Bench Dips']]),
+  ex('Triceps', '3 × 8–10', '90 sec', 'Hands shoulder width, elbows tucked to your sides.', [['barbell_rack', 'Close-Grip Bench Press'], ['dumbbells', 'Dumbbell Skull Crusher'], ['any', 'Diamond Push-Up']])
+];
+const BACK: BodyPartExercise[] = [
+  ex('Back (thickness)', '4 × 8–10', '2 min', 'Squeeze your shoulder blades together at the top and hold for a second.', [['upper_machines', 'Chest-Supported Machine Row'], ['dumbbells', 'Chest-Supported Dumbbell Row'], ['cables', 'Seated Cable Row'], ['kettlebells', 'Kettlebell Bent-Over Row'], ['any', 'Band Row']]),
+  ex('Back (single arm)', '3 × 10–12', '90 sec', 'Pull towards your hip, not your chest. Keep your back flat.', [['dumbbells', 'Single-Arm Dumbbell Row'], ['kettlebells', 'Single-Arm Kettlebell Row'], ['cables', 'Single-Arm Cable Row'], ['any', 'Single-Arm Band Row']]),
+  ex('Back (thickness)', '3 × 8–10', '2 min', 'Hinge to about 45 degrees, flat back, pull to your belly button.', [['barbell_rack', 'Barbell Bent-Over Row'], ['kettlebells', 'Kettlebell Bent-Over Row'], ['dumbbells', 'Dumbbell Bent-Over Row'], ['any', 'Band Row']]),
+  ex('Back (width)', '3 × 12–15', '60 sec', 'Straight arms, sweep the bar down to your thighs.', [['cables', 'Straight-Arm Cable Pulldown'], ['dumbbells', 'Dumbbell Pullover'], ['any', 'Band Straight-Arm Pulldown']]),
+  ex('Back (width)', '3 × 10–12', '90 sec', 'Narrow grip, pull to your upper chest.', [['cables', 'Close-Grip Lat Pulldown'], ['pullup_dip', 'Chin-Up'], ['any', 'Band Lat Pulldown']]),
+  ex('Lower back', '3 × 12–15', '60 sec', 'Move from the hips. Stop when your body is straight.', [['leg_machines', 'Back Extension'], ['any', 'Superman Hold']])
+];
+const LEGS: BodyPartExercise[] = [
+  ex('Hamstrings and glutes', '3 × 8–10', '2 min', 'Push your hips back with soft knees. Stop when you feel a stretch in your hamstrings.', [['barbell_rack', 'Barbell Romanian Deadlift'], ['dumbbells', 'Dumbbell Romanian Deadlift'], ['kettlebells', 'Kettlebell Romanian Deadlift'], ['any', 'Glute Bridge']]),
+  ex('Hamstrings', '3 × 10–12', '90 sec', 'Slow on the way back. Hips stay down.', [['leg_machines', 'Seated or Lying Leg Curl Machine'], ['any', 'Sliding Floor Hamstring Curl']]),
+  ex('Single leg', '3 × 10/side', '90 sec', 'Step back, front knee over your middle toes, then drive up through the front heel.', [['dumbbells', 'Dumbbell Reverse Lunge'], ['kettlebells', 'Kettlebell Reverse Lunge'], ['any', 'Bodyweight Reverse Lunge']]),
+  ex('Quads', '3 × 12–15', '60 sec', 'Pause for a second at the top.', [['leg_machines', 'Leg Extension Machine'], ['dumbbells', 'Dumbbell Step-Up'], ['any', 'Bodyweight Split Squat']]),
+  ex('Glutes', '3 × 10–12', '90 sec', 'Chin tucked, ribs down, squeeze at the top for a second.', [['barbell_rack', 'Barbell Hip Thrust'], ['dumbbells', 'Dumbbell Hip Thrust'], ['any', 'Glute Bridge']]),
+  ex('Single leg', '3 × 8/side', '90 sec', 'Back foot on a bench, drop straight down.', [['dumbbells', 'Dumbbell Bulgarian Split Squat'], ['kettlebells', 'Kettlebell Bulgarian Split Squat'], ['any', 'Bulgarian Split Squat']]),
+  ex('Calves', '3 × 12–15', '60 sec', 'Pause for a second at the bottom and the top.', [['any', 'Standing Calf Raise']])
+];
+const CORE: BodyPartExercise[] = [
+  ex('Core (front)', '3 × 45 sec', '45 sec', 'Elbows under shoulders, squeeze glutes, body in a straight line.', [['any', 'Plank']]),
+  ex('Core (front)', '3 × 15', '45 sec', 'Lift your shoulders by curling your ribs to your hips. Do not pull on your neck.', [['cables', 'Cable Crunch'], ['any', 'Crunch']]),
+  ex('Core (lower)', '3 × 10–12', '60 sec', 'Curl your pelvis up, no swinging.', [['pullup_dip', 'Hanging Knee Raise'], ['any', 'Reverse Crunch']]),
+  ex('Core (sides)', '3 × 30 sec/side', '45 sec', 'Hips high, body straight from head to feet.', [['any', 'Side Plank']]),
+  ex('Core (anti-rotation)', '3 × 10/side', '45 sec', 'Press out and hold for a second. Do not let the cable turn you.', [['cables', 'Pallof Press'], ['bands_bodyweight', 'Band Pallof Press'], ['any', 'Bird-Dog']]),
+  ex('Core (rotation)', '3 × 20', '45 sec', 'Feet down if you need to. Turn from your ribs, not your arms.', [['kettlebells', 'Kettlebell Russian Twist'], ['dumbbells', 'Dumbbell Russian Twist'], ['any', 'Russian Twist']]),
+  ex('Core (deep)', '3 × 10/side', '45 sec', 'Press your lower back into the floor the whole time.', [['any', 'Floor Dead Bugs']]),
+  ex('Core and grip', '3 × 40 sec', '60 sec', 'Heavy bells, tall posture, short steps.', [['kettlebells', "Kettlebell Farmer's Carry"], ['dumbbells', "Dumbbell Farmer's Carry"], ['any', 'Plank']])
+];
+
+const mk = (id: SessionId, title: string, focus: string, main: (r: number) => BodyPartExercise, groups: { pool: BodyPartExercise[]; count: number }[]): WorkoutTemplate => ({
+  id,
+  title,
+  focus,
+  main,
+  groups,
+  exercises: [main(0), ...groups.flatMap((g) => g.pool)]
+});
 
 export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
-  {
-    id: 'push',
-    title: 'Push: chest, shoulders and triceps',
-    focus: 'Chest first, then shoulders, then triceps',
-    exercises: [
-      {
-        muscleGroup: 'Chest',
-        slotLabel: 'Main chest press',
-        setsReps: '4 × 6–10',
-        rest: '2.5 min',
-        pickExercise: (eq, jf) => {
-          if (has(eq, 'barbell_rack') && !jf) return 'Barbell Bench Press';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Bench Press';
-          if (has(eq, 'upper_machines')) return 'Machine Chest Press';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Floor Press';
-          return 'Push-Up';
-        },
-        leaveTopUpNote: 'Shoulder blades squeezed together. Lower for 2 to 3 seconds and stop 1 or 2 reps before failure.'
-      },
-      {
-        muscleGroup: 'Upper chest',
-        slotLabel: 'Incline press',
-        setsReps: '3 × 8–12',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (has(eq, 'dumbbells')) return 'Incline Dumbbell Press';
-          if (has(eq, 'barbell_rack')) return 'Incline Smith Machine Press';
-          return 'Feet-Elevated Push-Up';
-        },
-        leaveTopUpNote: 'Bench at about 30 degrees. Elbows slightly tucked, not flared out.'
-      },
-      {
-        muscleGroup: 'Shoulders',
-        slotLabel: 'Shoulder press',
-        setsReps: '3 × 8–10',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (has(eq, 'dumbbells')) return 'Seated Dumbbell Shoulder Press';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Shoulder Press';
-          if (has(eq, 'upper_machines')) return 'Machine Shoulder Press';
-          if (has(eq, 'barbell_rack')) return 'Overhead Barbell Press';
-          return 'Pike Push-Up';
-        },
-        leaveTopUpNote: 'Ribs down and glutes tight so your lower back does not arch.'
-      },
-      {
-        muscleGroup: 'Side shoulders',
-        slotLabel: 'Lateral raise',
-        setsReps: '3 × 12–15',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'cables')) return 'Cable Lateral Raise';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Lateral Raise';
-          return 'Band Lateral Raise';
-        },
-        leaveTopUpNote: 'Light weight. Lead with your elbows and stop at shoulder height.'
-      },
-      {
-        muscleGroup: 'Triceps',
-        slotLabel: 'Triceps',
-        setsReps: '3 × 10–12',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'cables')) return 'Cable Triceps Pressdown';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Overhead Triceps Extension';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Overhead Triceps Extension';
-          return 'Band Triceps Pressdown';
-        },
-        leaveTopUpNote: 'Keep your upper arms still. Only your forearms move.'
-      },
-      SWING
-    ]
-  },
-  {
-    id: 'pull',
-    title: 'Pull: back, rear shoulders and biceps',
-    focus: 'Back first, then rear shoulders, then biceps',
-    exercises: [
-      {
-        muscleGroup: 'Back (width)',
-        slotLabel: 'Vertical pull',
-        setsReps: '4 × 6–10',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (has(eq, 'cables')) return 'Lat Pulldown';
-          if (has(eq, 'pullup_dip')) return 'Pull-Up (Use a band if needed)';
-          return 'Band Lat Pulldown';
-        },
-        leaveTopUpNote: 'Pull your elbows down to your ribs. Control the way up.'
-      },
-      {
-        muscleGroup: 'Back (thickness)',
-        slotLabel: 'Heavy row',
-        setsReps: '4 × 8–10',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (has(eq, 'upper_machines')) return 'Chest-Supported Machine Row';
-          if (has(eq, 'dumbbells')) return 'Chest-Supported Dumbbell Row';
-          if (has(eq, 'cables')) return 'Seated Cable Row';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Bent-Over Row';
-          return 'Band Row';
-        },
-        leaveTopUpNote: 'Squeeze your shoulder blades together at the top and hold for a second.'
-      },
-      {
-        muscleGroup: 'Back (single arm)',
-        slotLabel: 'One-arm row',
-        setsReps: '3 × 10–12',
-        rest: '90 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'dumbbells')) return 'Single-Arm Dumbbell Row';
-          if (has(eq, 'kettlebells')) return 'Single-Arm Kettlebell Row';
-          if (has(eq, 'cables')) return 'Single-Arm Cable Row';
-          return 'Single-Arm Band Row';
-        },
-        leaveTopUpNote: 'Pull towards your hip, not your chest. Keep your back flat.'
-      },
-      {
-        muscleGroup: 'Rear shoulders',
-        slotLabel: 'Rear shoulders',
-        setsReps: '3 × 12–15',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'cables')) return 'Cable Face Pull';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Rear Delt Fly';
-          return 'Band Pull-Apart';
-        },
-        leaveTopUpNote: 'Light and slow. Good for shoulder health.'
-      },
-      {
-        muscleGroup: 'Biceps',
-        slotLabel: 'Biceps',
-        setsReps: '3 × 10–12',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'dumbbells')) return 'Incline Dumbbell Curl';
-          if (has(eq, 'cables')) return 'Cable Curl';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Hammer Curl';
-          return 'Band Curl';
-        },
-        leaveTopUpNote: 'No swinging. Lower for 2 seconds.'
-      },
-      SWING
-    ]
-  },
-  {
-    id: 'legs',
-    title: 'Legs: quads, hamstrings, glutes, calves and core',
-    focus: 'Squat first, then hinge, then single-leg work, calves and core',
-    exercises: [
-      {
-        muscleGroup: 'Quads',
-        slotLabel: 'Main squat',
-        setsReps: '4 × 6–10',
-        rest: '2.5 min',
-        pickExercise: (eq, jf) => {
-          if (has(eq, 'leg_machines')) return 'Hack Squat or 45° Leg Press';
-          if (has(eq, 'barbell_rack') && !jf) return 'Barbell Back Squat';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Goblet Squat';
-          if (has(eq, 'dumbbells')) return 'Heel-Elevated Dumbbell Goblet Squat';
-          return 'Bodyweight Split Squat';
-        },
-        leaveTopUpNote: 'Keep your lower back flat and push through your whole foot.'
-      },
-      {
-        muscleGroup: 'Hamstrings and glutes',
-        slotLabel: 'Hip hinge',
-        setsReps: '3 × 8–10',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (has(eq, 'barbell_rack')) return 'Barbell Romanian Deadlift';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Romanian Deadlift';
-          if (has(eq, 'kettlebells')) return 'Kettlebell Romanian Deadlift';
-          return 'Glute Bridge';
-        },
-        leaveTopUpNote: 'Push your hips back with soft knees. Stop when you feel a stretch in your hamstrings.'
-      },
-      {
-        muscleGroup: 'Hamstrings',
-        slotLabel: 'Leg curl',
-        setsReps: '3 × 10–12',
-        rest: '90 sec',
-        pickExercise: (eq) => (has(eq, 'leg_machines') ? 'Seated or Lying Leg Curl Machine' : 'Sliding Floor Hamstring Curl'),
-        leaveTopUpNote: 'Slow on the way back. Hips stay down.'
-      },
-      {
-        muscleGroup: 'Single leg',
-        slotLabel: 'Lunge',
-        setsReps: '3 × 10/side',
-        rest: '90 sec',
-        pickExercise: (eq) => {
-          if (has(eq, 'kettlebells')) return 'Kettlebell Reverse Lunge';
-          if (has(eq, 'dumbbells')) return 'Dumbbell Reverse Lunge';
-          return 'Bodyweight Reverse Lunge';
-        },
-        leaveTopUpNote: 'Step back, front knee over your middle toes, then drive up through the front heel.'
-      },
-      {
-        muscleGroup: 'Calves',
-        slotLabel: 'Calves',
-        setsReps: '3 × 12–15',
-        rest: '60 sec',
-        pickExercise: () => 'Standing Calf Raise',
-        leaveTopUpNote: 'Pause for a second at the bottom and the top.'
-      },
-      {
-        muscleGroup: 'Core',
-        slotLabel: 'Core',
-        setsReps: '3 × 10/side',
-        rest: '45 sec',
-        pickExercise: () => 'Floor Dead Bugs',
-        leaveTopUpNote: 'Press your lower back into the floor the whole time.'
-      }
-    ]
-  }
+  mk('chest_biceps', 'Chest and biceps', 'Bench press first, then chest, then biceps', (r) => (r % 3 === 2 ? BENCH_GVT : BENCH), [
+    { pool: CHEST, count: 2 },
+    { pool: BICEPS, count: 2 }
+  ]),
+  mk('shoulders_triceps', 'Shoulders and triceps', 'Overhead press first, then shoulders, then triceps', (r) => (r % 2 ? PRESS_DB : PRESS), [
+    { pool: SHOULDERS, count: 2 },
+    { pool: TRICEPS, count: 2 }
+  ]),
+  mk('back', 'Back', 'Lat pulldown or pull-ups first, then rows and back work', (r) => (r % 2 ? PULLUP : PULLDOWN), [{ pool: BACK, count: 3 }]),
+  mk('legs', 'Legs', 'Squat first, then hamstrings, glutes, single leg and calves', (r) => (r % 2 ? HACK : SQUAT), [{ pool: LEGS, count: 4 }]),
+  mk('core', 'Core', 'Kettlebell swings first, then plank, crunches and core work', () => SWINGS, [{ pool: CORE, count: 4 }])
 ];
+
+/* ---------------- 5am kettlebell circuits ---------------- */
+
+/** Five movement families, five options each. Circuit n takes one from each family, so every circuit is different. */
+export const KB_FAMILIES: string[][] = [
+  ['Two-Hand Kettlebell Swing', 'Single-Arm Kettlebell Swing', 'Kettlebell Clean', 'Kettlebell Sumo Deadlift High Pull', 'Kettlebell Single-Leg Romanian Deadlift'],
+  ['Kettlebell Goblet Squat', 'Kettlebell Reverse Lunge', 'Kettlebell Lateral Lunge', 'Kettlebell Thruster', 'Kettlebell Goblet Split Squat'],
+  ['Kettlebell Strict Press', 'Kettlebell Push Press', 'Kettlebell Floor Press', 'Push-Up on Kettlebells', 'Kettlebell Clean and Press'],
+  ['Kettlebell Bent-Over Row', 'Kettlebell High Pull', 'Kettlebell Renegade Row', 'Kettlebell Gorilla Row', 'Kettlebell Snatch'],
+  ['Kettlebell Halo', 'Kettlebell Russian Twist', 'Kettlebell Farmer March', 'Kettlebell Windmill', 'Kettlebell Around the World']
+];
+
+export const KB_CUES: Record<string, string> = {
+  'Two-Hand Kettlebell Swing': 'Hips back, snap forward, bell floats to chest height.',
+  'Single-Arm Kettlebell Swing': 'Swap hands at the top every 10 reps. Do not let the bell twist you.',
+  'Kettlebell Clean': 'Keep the bell close and let it roll onto your forearm. Swap sides halfway.',
+  'Kettlebell Sumo Deadlift High Pull': 'Wide stance, drive up and pull the bell to your chin, elbows high.',
+  'Kettlebell Single-Leg Romanian Deadlift': 'Hinge on one leg, back leg straight behind you. Swap legs halfway.',
+  'Kettlebell Goblet Squat': 'Bell at your chest, elbows inside your knees at the bottom.',
+  'Kettlebell Reverse Lunge': 'Bell held at your chest. Alternate legs.',
+  'Kettlebell Lateral Lunge': 'Step wide, sit into one hip, keep the other leg straight. Alternate.',
+  'Kettlebell Thruster': 'Squat, then use the drive up to press the bell overhead.',
+  'Kettlebell Goblet Split Squat': 'Staggered stance, drop the back knee. Swap legs halfway.',
+  'Kettlebell Strict Press': 'Bell in the rack, glutes tight, press straight up. Swap arms halfway.',
+  'Kettlebell Push Press': 'Small dip of the knees, then drive the bell up. Swap arms halfway.',
+  'Kettlebell Floor Press': 'Lying down, elbows touch the floor between reps. Swap arms halfway.',
+  'Push-Up on Kettlebells': 'Hands on the handles for extra depth. Drop to your knees when needed.',
+  'Kettlebell Clean and Press': 'Clean to the rack, then press. Swap arms halfway.',
+  'Kettlebell Bent-Over Row': 'Flat back, pull the bell to your hip. Swap arms halfway.',
+  'Kettlebell High Pull': 'Swing the bell up and pull it to chest height, elbow high.',
+  'Kettlebell Renegade Row': 'Plank on the bells, row one side then the other. Feet wide.',
+  'Kettlebell Gorilla Row': 'Two bells on the floor, wide stance, row one side at a time.',
+  'Kettlebell Snatch': 'Swing it up to overhead in one move, punch through at the top. Swap arms halfway.',
+  'Kettlebell Halo': 'Circle the bell slowly round your head. Change direction halfway.',
+  'Kettlebell Russian Twist': 'Sit back, touch the bell beside each hip.',
+  'Kettlebell Farmer March': 'Bells at your sides, march on the spot with high knees.',
+  'Kettlebell Windmill': 'Bell overhead, look at it and hinge sideways. Swap sides halfway.',
+  'Kettlebell Around the World': 'Pass the bell round your waist hand to hand. Change direction halfway.'
+};
+
+/** Circuit n (0 upwards): five movements. Any two of the 20 circuits share at most one movement. */
+export const kbCircuit = (n: number): string[] => {
+  const block = Math.floor(n / 5) % 5;
+  return KB_FAMILIES.map((family, c) => family[(n + c * block) % 5]);
+};
 
 export interface GalleyFoodItem {
   id: string;

@@ -85,6 +85,7 @@ const EFFORT: Partial<Record<PoseId, string>> = {
 
 /** First match wins, so specific names come before general ones. */
 const POSE_RULES: [RegExp, PoseId][] = [
+  [/Chest Fly|Pec Deck|Front Raise|Dips|Skull|Hanging|Crunch|Plank|Twist|Carry|March|Halo|Windmill|Around the World|Snatch|Clean|High Pull|Renegade|Gorilla|Thruster|Step-Up|Chin-Up|Arnold|Preacher|Concentration/, '__none' as PoseId],
   [/Hip Thrust/, 'hip_thrust'],
   [/Glute Bridge/, 'glute_bridge'],
   [/Romanian|RDL|Swing/, 'hinge'],
@@ -124,10 +125,18 @@ const POSE_RULES: [RegExp, PoseId][] = [
   [/Lateral|Fly|Pull-Apart/, 'lateral_raise']
 ];
 
+/** True when one of the exercise pictures shows this movement. */
+export const hasPose = (movement: string): boolean => {
+  if (/Seated or Lying/.test(movement)) return true;
+  const hit = POSE_RULES.find(([re]) => re.test(movement));
+  return Boolean(hit && hit[1] !== ('__none' as PoseId));
+};
+
 export const poseFor = (movement: string): PoseId =>
   (/Seated or Lying/.test(movement) ? 'seated_curl' : POSE_RULES.find(([re]) => re.test(movement))?.[1]) ?? 'squat';
 
 export function FormFigure({ movement, className }: ArtProps & { movement: string }) {
+  if (!hasPose(movement)) return null;
   const pose = poseFor(movement);
   const effort = EFFORT[pose];
   return (
