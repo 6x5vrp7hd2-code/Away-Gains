@@ -3,7 +3,8 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { GALLEY_FOOD_DATABASE, KB_CUES, WORKOUT_TEMPLATES, kbCircuit } from './data/equipmentMap';
 import type { EquipmentItem, SessionId } from './data/equipmentMap';
 import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
-import { FormFigure, Icon } from './components/Art';
+import { FormFigure, Icon, hasPose } from './components/Art';
+import { MoveDemo, hasDemo } from './components/MoveDemo';
 import type { IconName } from './components/Art';
 import { BookletPage, BookletSheet, PAGES_PER_VOLUME, PrintableBooklet, SIDES } from './components/Booklet';
 import type { BookletProps, Volume } from './components/Booklet';
@@ -492,6 +493,36 @@ function Summary({
   );
 }
 
+/** A button that opens a looping animation of the movement, with its coaching cue. */
+function WatchHow({ name, cue }: { name: string; cue?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!hasDemo(name)) return null;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex min-h-[40px] items-center gap-2 rounded bg-raised px-3 text-sm font-semibold text-amber hover:bg-rail">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+          <path d="M8 5v14l11-7z" fill="currentColor" />
+        </svg>
+        Watch how
+      </button>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label={`How to do ${name}`} className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-4 sm:items-center">
+          <div className="w-full max-w-md rounded bg-plate p-4">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <h3 className="display text-2xl leading-tight">{name}</h3>
+              <button type="button" onClick={() => setOpen(false)} className="min-h-[44px] shrink-0 rounded bg-raised px-4 font-semibold hover:bg-rail">
+                Close
+              </button>
+            </div>
+            <MoveDemo name={name} className="w-full rounded" />
+            {cue && <p className="mt-3 text-dim">{cue}</p>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** 30 minutes non-stop: 5 movements x 6 rounds, 50 seconds work and 10 seconds to switch. */
 function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: boolean; onDone: () => void; onClose: () => void }) {
   const WORK = 50;
@@ -576,6 +607,7 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
                     {i + 1}. {m}
                   </p>
                   <p className="text-sm text-dim">{KB_CUES[m]}</p>
+                  <WatchHow name={m} cue={KB_CUES[m]} />
                 </li>
               ))}
             </ol>
@@ -590,7 +622,8 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
             </p>
             <p className={`mt-6 text-lg font-semibold ${working ? 'text-amber' : 'text-dim'}`}>{working ? 'Go' : 'Switch to'}</p>
             <h2 className="display mt-1 text-3xl leading-tight">{working ? move : next}</h2>
-            <p className="display my-6 text-8xl tabular-nums">{clock(left)}</p>
+            <MoveDemo name={working ? move : next} className="mx-auto mt-4 w-full max-w-[260px] rounded" />
+            <p className="display my-4 text-7xl tabular-nums">{clock(left)}</p>
             <p className="text-dim">{KB_CUES[working ? move : next]}</p>
             {working && <p className="mt-4 text-sm text-dim">Next: {next}</p>}
             <div className="mt-8 h-1.5 rounded-full bg-rail">
@@ -765,9 +798,12 @@ function Workout({
         <div className="mx-auto w-full max-w-md flex-1 px-5 pb-10">
           <h2 className="display text-3xl leading-tight">{move.name}</h2>
           {move.detail && <p className="mt-1 text-dim">{move.detail}</p>}
-          <div className="mt-4 overflow-hidden rounded bg-plate">
-            <FormFigure movement={move.name} className="mx-auto w-full max-w-xs" />
-          </div>
+          {hasPose(move.name) && (
+            <div className="mt-4 overflow-hidden rounded bg-plate">
+              <FormFigure movement={move.name} className="mx-auto w-full max-w-xs" />
+            </div>
+          )}
+          <WatchHow name={move.name} cue={move.cue} />
           <p className="mt-3 text-dim">{move.cue || 'Lower the weight slowly, for 2 to 3 seconds.'}</p>
 
           {exDone ? (
@@ -971,6 +1007,7 @@ function TodayTab({
                             {i + 1}. {m}
                           </p>
                           <p className="text-sm text-dim">{KB_CUES[m]}</p>
+                          <WatchHow name={m} cue={KB_CUES[m]} />
                         </li>
                       ))}
                     </ol>
@@ -992,6 +1029,7 @@ function TodayTab({
                           <p className="text-sm text-dim">
                             {m.muscleGroup} · {m.setsReps} · rest {m.rest}
                           </p>
+                          <WatchHow name={m.name} cue={m.cue} />
                           <SetTable planned={m.sets} today={log.sets[m.name] ?? []} prev={lastSets(workouts, day.iso, m.name)?.sets.filter(isLogged) ?? []} />
                         </li>
                       ))}
