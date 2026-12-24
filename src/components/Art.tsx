@@ -87,7 +87,8 @@ const EFFORT: Partial<Record<PoseId, string>> = {
 const POSE_RULES: [RegExp, PoseId][] = [
   [/Hip Thrust/, 'hip_thrust'],
   [/Glute Bridge/, 'glute_bridge'],
-  [/Romanian|RDL/, 'hinge'],
+  [/Romanian|RDL|Swing/, 'hinge'],
+  [/Floor Press/, 'flat_press'],
   [/Back Extension/, 'back_extension'],
   [/Bird-Dog/, 'bird_dog'],
   [/Superman/, 'superman'],
@@ -113,7 +114,7 @@ const POSE_RULES: [RegExp, PoseId][] = [
   [/Pull-Up/, 'pull_up'],
   [/Chest-Supported.*Row/, 'supported_row'],
   [/Bent-Over/, 'bent_row'],
-  [/Single-Arm (Dumbbell|Supported)/, 'single_row'],
+  [/Single-Arm (Dumbbell|Supported|Kettlebell)/, 'single_row'],
   [/Row/, 'cable_row'],
   [/Overhead Rope/, 'triceps_overhead'],
   [/Triceps Ext|Pressdown$/, 'triceps'],

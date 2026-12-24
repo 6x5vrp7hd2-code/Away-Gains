@@ -1,6 +1,7 @@
 export type EquipmentItem =
   | 'barbell_rack'
   | 'dumbbells'
+  | 'kettlebells'
   | 'cables'
   | 'leg_machines'
   | 'upper_machines'
@@ -12,11 +13,16 @@ export interface BodyPartExercise {
   slotLabel: string;
   setsReps: string;
   rest: string;
+  /** Returns '' when the slot is skipped with this equipment. */
   pickExercise: (eq: EquipmentItem[], jointFriendly: boolean) => string;
   leaveTopUpNote: string;
 }
 
-export type SessionId = 'lower_a' | 'upper_a' | 'lower_b' | 'upper_b';
+/**
+ * Push, pull, legs. Each day trains one group of muscles, in a fixed order:
+ * big compound lift first, then smaller muscles, then a kettlebell finisher where there is one.
+ */
+export type SessionId = 'push' | 'pull' | 'legs';
 
 export interface WorkoutTemplate {
   id: SessionId;
@@ -25,220 +31,230 @@ export interface WorkoutTemplate {
   exercises: BodyPartExercise[];
 }
 
+const has = (eq: EquipmentItem[], ...items: EquipmentItem[]) => items.some((i) => eq.includes(i));
+
+const SWING: BodyPartExercise = {
+  muscleGroup: 'Kettlebell finisher',
+  slotLabel: 'Kettlebell finisher',
+  setsReps: '4 × 15',
+  rest: '60 sec',
+  pickExercise: (eq) => (has(eq, 'kettlebells') ? 'Kettlebell Swings' : ''),
+  leaveTopUpNote: 'Push your hips back and snap them forward. The bell floats up to chest height; your arms only guide it.'
+};
+
 export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
   {
-    id: 'lower_a',
-    title: 'Lower Body A — Quads, Glutes & Core',
-    focus: 'Knee-friendly compound & isolation leg volume',
+    id: 'push',
+    title: 'Push: chest, shoulders and triceps',
+    focus: 'Chest first, then shoulders, then triceps',
     exercises: [
       {
-        muscleGroup: 'Quads (Primary)',
-        slotLabel: '1. Main Quad Builder',
-        setsReps: '4 × 8–10',
+        muscleGroup: 'Chest',
+        slotLabel: 'Main chest press',
+        setsReps: '4 × 6–10',
         rest: '2.5 min',
         pickExercise: (eq, jf) => {
-          if (eq.includes('leg_machines')) return 'Hack Squat or 45° Leg Press (High Foot Placement)';
-          if (eq.includes('barbell_rack') && !jf) return 'Barbell Back Squat';
-          if (eq.includes('dumbbells')) return 'Heel-Elevated Dumbbell Goblet Squat';
-          return 'Bulgarian Split Squat (Bodyweight or Bag/Dumbbell)';
+          if (has(eq, 'barbell_rack') && !jf) return 'Barbell Bench Press';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Bench Press';
+          if (has(eq, 'upper_machines')) return 'Machine Chest Press';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Floor Press';
+          return 'Push-Up';
+        },
+        leaveTopUpNote: 'Shoulder blades squeezed together. Lower for 2 to 3 seconds and stop 1 or 2 reps before failure.'
+      },
+      {
+        muscleGroup: 'Upper chest',
+        slotLabel: 'Incline press',
+        setsReps: '3 × 8–12',
+        rest: '2 min',
+        pickExercise: (eq) => {
+          if (has(eq, 'dumbbells')) return 'Incline Dumbbell Press';
+          if (has(eq, 'barbell_rack')) return 'Incline Smith Machine Press';
+          return 'Feet-Elevated Push-Up';
+        },
+        leaveTopUpNote: 'Bench at about 30 degrees. Elbows slightly tucked, not flared out.'
+      },
+      {
+        muscleGroup: 'Shoulders',
+        slotLabel: 'Shoulder press',
+        setsReps: '3 × 8–10',
+        rest: '2 min',
+        pickExercise: (eq) => {
+          if (has(eq, 'dumbbells')) return 'Seated Dumbbell Shoulder Press';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Shoulder Press';
+          if (has(eq, 'upper_machines')) return 'Machine Shoulder Press';
+          if (has(eq, 'barbell_rack')) return 'Overhead Barbell Press';
+          return 'Pike Push-Up';
+        },
+        leaveTopUpNote: 'Ribs down and glutes tight so your lower back does not arch.'
+      },
+      {
+        muscleGroup: 'Side shoulders',
+        slotLabel: 'Lateral raise',
+        setsReps: '3 × 12–15',
+        rest: '60 sec',
+        pickExercise: (eq) => {
+          if (has(eq, 'cables')) return 'Cable Lateral Raise';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Lateral Raise';
+          return 'Band Lateral Raise';
+        },
+        leaveTopUpNote: 'Light weight. Lead with your elbows and stop at shoulder height.'
+      },
+      {
+        muscleGroup: 'Triceps',
+        slotLabel: 'Triceps',
+        setsReps: '3 × 10–12',
+        rest: '60 sec',
+        pickExercise: (eq) => {
+          if (has(eq, 'cables')) return 'Cable Triceps Pressdown';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Overhead Triceps Extension';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Overhead Triceps Extension';
+          return 'Band Triceps Pressdown';
+        },
+        leaveTopUpNote: 'Keep your upper arms still. Only your forearms move.'
+      },
+      SWING
+    ]
+  },
+  {
+    id: 'pull',
+    title: 'Pull: back, rear shoulders and biceps',
+    focus: 'Back first, then rear shoulders, then biceps',
+    exercises: [
+      {
+        muscleGroup: 'Back (width)',
+        slotLabel: 'Vertical pull',
+        setsReps: '4 × 6–10',
+        rest: '2 min',
+        pickExercise: (eq) => {
+          if (has(eq, 'cables')) return 'Lat Pulldown';
+          if (has(eq, 'pullup_dip')) return 'Pull-Up (Use a band if needed)';
+          return 'Band Lat Pulldown';
+        },
+        leaveTopUpNote: 'Pull your elbows down to your ribs. Control the way up.'
+      },
+      {
+        muscleGroup: 'Back (thickness)',
+        slotLabel: 'Heavy row',
+        setsReps: '4 × 8–10',
+        rest: '2 min',
+        pickExercise: (eq) => {
+          if (has(eq, 'upper_machines')) return 'Chest-Supported Machine Row';
+          if (has(eq, 'dumbbells')) return 'Chest-Supported Dumbbell Row';
+          if (has(eq, 'cables')) return 'Seated Cable Row';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Bent-Over Row';
+          return 'Band Row';
+        },
+        leaveTopUpNote: 'Squeeze your shoulder blades together at the top and hold for a second.'
+      },
+      {
+        muscleGroup: 'Back (single arm)',
+        slotLabel: 'One-arm row',
+        setsReps: '3 × 10–12',
+        rest: '90 sec',
+        pickExercise: (eq) => {
+          if (has(eq, 'dumbbells')) return 'Single-Arm Dumbbell Row';
+          if (has(eq, 'kettlebells')) return 'Single-Arm Kettlebell Row';
+          if (has(eq, 'cables')) return 'Single-Arm Cable Row';
+          return 'Single-Arm Band Row';
+        },
+        leaveTopUpNote: 'Pull towards your hip, not your chest. Keep your back flat.'
+      },
+      {
+        muscleGroup: 'Rear shoulders',
+        slotLabel: 'Rear shoulders',
+        setsReps: '3 × 12–15',
+        rest: '60 sec',
+        pickExercise: (eq) => {
+          if (has(eq, 'cables')) return 'Cable Face Pull';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Rear Delt Fly';
+          return 'Band Pull-Apart';
+        },
+        leaveTopUpNote: 'Light and slow. Good for shoulder health.'
+      },
+      {
+        muscleGroup: 'Biceps',
+        slotLabel: 'Biceps',
+        setsReps: '3 × 10–12',
+        rest: '60 sec',
+        pickExercise: (eq) => {
+          if (has(eq, 'dumbbells')) return 'Incline Dumbbell Curl';
+          if (has(eq, 'cables')) return 'Cable Curl';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Hammer Curl';
+          return 'Band Curl';
+        },
+        leaveTopUpNote: 'No swinging. Lower for 2 seconds.'
+      },
+      SWING
+    ]
+  },
+  {
+    id: 'legs',
+    title: 'Legs: quads, hamstrings, glutes, calves and core',
+    focus: 'Squat first, then hinge, then single-leg work, calves and core',
+    exercises: [
+      {
+        muscleGroup: 'Quads',
+        slotLabel: 'Main squat',
+        setsReps: '4 × 6–10',
+        rest: '2.5 min',
+        pickExercise: (eq, jf) => {
+          if (has(eq, 'leg_machines')) return 'Hack Squat or 45° Leg Press';
+          if (has(eq, 'barbell_rack') && !jf) return 'Barbell Back Squat';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Goblet Squat';
+          if (has(eq, 'dumbbells')) return 'Heel-Elevated Dumbbell Goblet Squat';
+          return 'Bodyweight Split Squat';
         },
         leaveTopUpNote: 'Keep your lower back flat and push through your whole foot.'
       },
       {
+        muscleGroup: 'Hamstrings and glutes',
+        slotLabel: 'Hip hinge',
+        setsReps: '3 × 8–10',
+        rest: '2 min',
+        pickExercise: (eq) => {
+          if (has(eq, 'barbell_rack')) return 'Barbell Romanian Deadlift';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Romanian Deadlift';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Romanian Deadlift';
+          return 'Glute Bridge';
+        },
+        leaveTopUpNote: 'Push your hips back with soft knees. Stop when you feel a stretch in your hamstrings.'
+      },
+      {
         muscleGroup: 'Hamstrings',
-        slotLabel: '2. Knee-Cushioning Curl',
+        slotLabel: 'Leg curl',
         setsReps: '3 × 10–12',
         rest: '90 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('leg_machines')) return 'Seated or Lying Leg Curl Machine';
-          if (eq.includes('dumbbells')) return 'Dumbbell Lying Leg Curl (DB Between Feet on Bench)';
-          return 'Sliding Floor Hamstring Curl (Towel/Socks) or Band Curl';
-        },
-        leaveTopUpNote: 'Done before the quad work to warm up and cushion your knees.'
+        pickExercise: (eq) => (has(eq, 'leg_machines') ? 'Seated or Lying Leg Curl Machine' : 'Sliding Floor Hamstring Curl'),
+        leaveTopUpNote: 'Slow on the way back. Hips stay down.'
       },
       {
-        muscleGroup: 'Quads (Isolation)',
-        slotLabel: '3. Controlled Quad Finisher',
-        setsReps: '3 × 12–15',
-        rest: '90 sec',
-        pickExercise: (eq, jf) => {
-          if (eq.includes('leg_machines')) return 'Leg Extension Machine (3-Sec Lowering Phase)';
-          if (eq.includes('dumbbells')) return 'Dumbbell Reverse Lunges (Short Step, Upright Torso)';
-          return jf ? 'Spanish Squat (Band Behind Knees)' : 'Spanish Squat (Band Behind Knees) or Reverse Nordic';
-        },
-        leaveTopUpNote: 'Focus on slow 3-second lowering to spare knees.'
-      },
-      {
-        muscleGroup: 'Calves & Deep Core',
-        slotLabel: '4. Calves + Spine-Safe Core',
-        setsReps: '4 × 12–15',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('leg_machines') || eq.includes('dumbbells'))
-            return 'Single-Leg Dumbbell or Machine Calf Raise + Floor Dead Bugs';
-          return 'Single-Leg Stair Calf Raise + Floor Dead Bugs';
-        },
-        leaveTopUpNote: 'Keep lower back pressed flat into floor during Dead Bugs.'
-      }
-    ]
-  },
-  {
-    id: 'upper_a',
-    title: 'Upper Body A — Chest, Back & Shoulders Strength',
-    focus: 'Elbow- & lower-back-safe upper body pressing and rowing',
-    exercises: [
-      {
-        muscleGroup: 'Chest',
-        slotLabel: '1. Horizontal Press',
-        setsReps: '4 × 8–10',
-        rest: '2 min',
-        pickExercise: (eq, jf) => {
-          if (eq.includes('upper_machines') && jf) return 'Neutral-Grip Machine Chest Press';
-          if (eq.includes('dumbbells')) return 'Flat Dumbbell Bench Press (45° Neutral Grip)';
-          if (eq.includes('barbell_rack') && !jf) return 'Flat Barbell Bench Press';
-          if (eq.includes('upper_machines')) return 'Neutral-Grip Machine Chest Press';
-          return 'Elevated or Band-Resisted Push-Ups';
-        },
-        leaveTopUpNote: 'Neutral grip (palms angled in) protects elbow tendons.'
-      },
-      {
-        muscleGroup: 'Upper/Mid Back',
-        slotLabel: '2. Back-Supported Row',
-        setsReps: '4 × 8–10',
-        rest: '2 min',
-        pickExercise: (eq, jf) => {
-          if (eq.includes('upper_machines')) return 'Chest-Supported Row Machine';
-          if (eq.includes('dumbbells')) return 'Chest-Supported Incline Dumbbell Row';
-          if (eq.includes('cables')) return 'Seated Cable Row (Neutral V-Grip)';
-          if (eq.includes('barbell_rack') && !jf) return 'Bent-Over Barbell Row';
-          return 'Single-Arm Supported Row or Heavy Band Row';
-        },
-        leaveTopUpNote: 'Chest support removes fatigue from a tired lower back.'
-      },
-      {
-        muscleGroup: 'Lats (Width)',
-        slotLabel: '3. Vertical Pull',
-        setsReps: '3 × 10–12',
+        muscleGroup: 'Single leg',
+        slotLabel: 'Lunge',
+        setsReps: '3 × 10/side',
         rest: '90 sec',
         pickExercise: (eq) => {
-          if (eq.includes('cables') || eq.includes('upper_machines')) return 'Neutral-Grip Lat Pulldown (V-Bar)';
-          if (eq.includes('pullup_dip')) return 'Neutral-Grip Pull-Ups (or Band-Assisted Pull-Ups)';
-          if (eq.includes('dumbbells')) return 'Dumbbell Pullover on Bench';
-          return 'Overhead Resistance Band Lat Pulldown';
+          if (has(eq, 'kettlebells')) return 'Kettlebell Reverse Lunge';
+          if (has(eq, 'dumbbells')) return 'Dumbbell Reverse Lunge';
+          return 'Bodyweight Reverse Lunge';
         },
-        leaveTopUpNote: 'Pull with your elbows and keep your chest up.'
+        leaveTopUpNote: 'Step back, front knee over your middle toes, then drive up through the front heel.'
       },
       {
-        muscleGroup: 'Shoulders & Arms',
-        slotLabel: '4. Overhead Press + Elbow-Safe Arms',
-        setsReps: '3 × 10–12',
-        rest: '90 sec',
-        pickExercise: (eq, jf) => {
-          if (eq.includes('upper_machines') && eq.includes('cables')) return 'Machine Shoulder Press + Cable Rope Hammer Curls';
-          if (eq.includes('upper_machines') && eq.includes('dumbbells')) return 'Machine Shoulder Press + DB Hammer Curls';
-          if (eq.includes('upper_machines')) return 'Machine Shoulder Press + Band Hammer Curls';
-          if (eq.includes('dumbbells')) return 'Seated Dumbbell Shoulder Press + DB Hammer Curls';
-          if (eq.includes('barbell_rack') && !jf) return 'Standing Overhead Barbell Press + Barbell Curls';
-          return 'Pike Push-Ups + Band Curls & Triceps Pressdowns';
-        },
-        leaveTopUpNote: 'Hammer/rope grips prevent inner/outer elbow flare-ups.'
-      }
-    ]
-  },
-  {
-    id: 'lower_b',
-    title: 'Lower Body B — Glutes, Hamstrings & Posterior Chain',
-    focus: 'Strengthens weak lower back & posterior chain safely',
-    exercises: [
-      {
-        muscleGroup: 'Glutes & Hamstrings',
-        slotLabel: '1. Hip Hinge / Thrust',
-        setsReps: '4 × 8–12',
-        rest: '2 min',
-        pickExercise: (eq) => {
-          if (eq.includes('barbell_rack') || eq.includes('leg_machines')) return 'Barbell or Machine Hip Thrust';
-          if (eq.includes('dumbbells')) return 'Dumbbell Romanian Deadlift (RDL) or DB Hip Thrust';
-          return 'Single-Leg Elevated Glute Bridge (Foot on Bench/Bed)';
-        },
-        leaveTopUpNote: 'Builds heavy glute/hamstring size with minimal knee shear.'
-      },
-      {
-        muscleGroup: 'Lower Back & Erectors',
-        slotLabel: '2. Spine-Safe Back Builder',
-        setsReps: '3 × 12–15',
-        rest: '90 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('leg_machines') || eq.includes('barbell_rack')) return '45° Back Extension (Bodyweight, Then Hold a Plate)';
-          if (eq.includes('dumbbells')) return 'Single-Leg Dumbbell RDL (Hand Supported)';
-          return 'Floor Bird-Dogs + Glute-Focused Superman Holds';
-        },
-        leaveTopUpNote: 'Squeeze glutes to initiate every rep; never hyperextend.'
-      },
-      {
-        muscleGroup: 'Anti-Rotation Core',
-        slotLabel: '3. Deep Core Stability',
-        setsReps: '3 × 12/side',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('cables')) return 'Cable Pallof Press (Anti-Rotation)';
-          return 'Resistance Band Pallof Press or Side Plank with Reach';
-        },
-        leaveTopUpNote: 'Builds core bracing without aggravating lower back discs.'
-      }
-    ]
-  },
-  {
-    id: 'upper_b',
-    title: 'Upper Body B — Full Upper Hypertrophy & Weak-Point Pump',
-    focus: 'Incline chest, upper back thickness, side/rear delts & arms',
-    exercises: [
-      {
-        muscleGroup: 'Upper Chest',
-        slotLabel: '1. Incline Press',
-        setsReps: '3 × 10–12',
-        rest: '90 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('dumbbells')) return 'Incline Dumbbell Press (30–45° Bench, Neutral Grip)';
-          if (eq.includes('upper_machines') || eq.includes('barbell_rack')) return 'Incline Smith or Machine Chest Press';
-          return 'Decline Push-Ups (Feet Elevated on Bench/Bed)';
-        },
-        leaveTopUpNote: 'Great priority movement for upper-chest fullness.'
-      },
-      {
-        muscleGroup: 'Lats & Upper Back',
-        slotLabel: '2. Unilateral Row',
-        setsReps: '3 × 10–12/arm',
-        rest: '90 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('cables')) return 'Single-Arm Seated Cable Row';
-          if (eq.includes('dumbbells')) return 'Single-Arm Dumbbell Row (Hand Supported on Bench)';
-          return 'Single-Arm Resistance Band Row';
-        },
-        leaveTopUpNote: 'Brace free hand firmly on bench to protect lower back.'
-      },
-      {
-        muscleGroup: 'Side & Rear Delts',
-        slotLabel: '3. Shoulder Width & Posture',
-        setsReps: '4 × 12–15',
-        rest: '60 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('cables')) return 'Cable Lateral Raise + Cable Face Pull';
-          if (eq.includes('dumbbells')) return 'Dumbbell Lateral Raise + Chest-Supported Rear Delt Fly';
-          return 'Resistance Band Lateral Raise + Band Pull-Aparts';
-        },
-        leaveTopUpNote: 'High-rep lateral & rear delt work recovers fast even on shift.'
-      },
-      {
-        muscleGroup: 'Biceps & Triceps',
-        slotLabel: '4. Joint-Safe Arm Superset',
+        muscleGroup: 'Calves',
+        slotLabel: 'Calves',
         setsReps: '3 × 12–15',
         rest: '60 sec',
-        pickExercise: (eq) => {
-          if (eq.includes('cables')) return 'Cable Rope Hammer Curl + Overhead Rope Triceps Extension';
-          if (eq.includes('dumbbells')) return 'Incline Dumbbell Curl + DB Hammer Curl / Overhead Ext';
-          return 'Band Bicep Curl + Close-Grip Push-Ups / Bench Dips';
-        },
-        leaveTopUpNote: 'Use smooth 2-second lowering; avoid heavy straight-bar curls.'
+        pickExercise: () => 'Standing Calf Raise',
+        leaveTopUpNote: 'Pause for a second at the bottom and the top.'
+      },
+      {
+        muscleGroup: 'Core',
+        slotLabel: 'Core',
+        setsReps: '3 × 10/side',
+        rest: '45 sec',
+        pickExercise: () => 'Floor Dead Bugs',
+        leaveTopUpNote: 'Press your lower back into the floor the whole time.'
       }
     ]
   }

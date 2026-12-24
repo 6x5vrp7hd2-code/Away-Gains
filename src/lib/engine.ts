@@ -25,7 +25,7 @@ export interface UserProfile {
   workEquipment: EquipmentItem[];
   homeEquipment: EquipmentItem[];
   jointFriendly: boolean;
-  /** Always a Monday, as YYYY-MM-DD. */
+  /** Day 1 of the plan, any date, as YYYY-MM-DD. */
   startDate: string;
   /** Any date that is the first day of a shift block. The whole rota is counted from it. */
   firstShift: string;
@@ -42,6 +42,7 @@ export interface UserProfile {
 export const EQUIPMENT_OPTIONS: { id: EquipmentItem; label: string }[] = [
   { id: 'barbell_rack', label: 'Barbells and squat rack' },
   { id: 'dumbbells', label: 'Dumbbells and bench' },
+  { id: 'kettlebells', label: 'Kettlebells' },
   { id: 'cables', label: 'Cable tower and lat pulldown' },
   { id: 'leg_machines', label: 'Leg press, hack squat, leg curl' },
   { id: 'upper_machines', label: 'Chest and row machines' },
@@ -109,6 +110,7 @@ export const currentDay = (shiftStart: string, shiftHours: number, now: Date = n
 };
 
 export const thisMonday = (): string => mondayOf(localIso(new Date()));
+export const todayIso = (): string => localIso(new Date());
 
 export const makeDefaultProfile = (): UserProfile => ({
   cateringMode: 'self_catered',
@@ -120,11 +122,11 @@ export const makeDefaultProfile = (): UserProfile => ({
   rotation: '11/3',
   workSteps: 10000,
   homeSteps: 5500,
-  workEquipment: ['barbell_rack', 'dumbbells', 'cables', 'leg_machines', 'upper_machines'],
-  homeEquipment: ['dumbbells', 'pullup_dip', 'bands_bodyweight'],
+  workEquipment: ['barbell_rack', 'dumbbells', 'kettlebells', 'cables', 'leg_machines', 'upper_machines', 'pullup_dip', 'bands_bodyweight'],
+  homeEquipment: ['dumbbells', 'kettlebells', 'bands_bodyweight'],
   jointFriendly: true,
-  startDate: thisMonday(),
-  firstShift: thisMonday(),
+  startDate: todayIso(),
+  firstShift: todayIso(),
   leaveTraining: true,
   shiftStart: '07:00',
   shiftHours: 10,
@@ -204,19 +206,9 @@ export function calcTargets(p: UserProfile): Targets {
 /* 70-day schedule                                                     */
 /* ------------------------------------------------------------------ */
 
-export const SESSION_CODE: Record<SessionId, string> = {
-  lower_a: 'LA',
-  upper_a: 'UA',
-  lower_b: 'LB',
-  upper_b: 'UB'
-};
-export const SESSION_SHORT: Record<SessionId, string> = {
-  lower_a: 'Lower body A',
-  upper_a: 'Upper body A',
-  lower_b: 'Lower body B',
-  upper_b: 'Upper body B'
-};
-const SESSION_ORDER: SessionId[] = ['lower_a', 'upper_a', 'lower_b', 'upper_b'];
+export const SESSION_CODE: Record<SessionId, string> = { push: 'Push', pull: 'Pull', legs: 'Legs' };
+export const SESSION_SHORT: Record<SessionId, string> = { push: 'Push day', pull: 'Pull day', legs: 'Leg day' };
+const SESSION_ORDER: SessionId[] = ['push', 'pull', 'legs'];
 
 export interface DayPlan {
   /** 1 to 70. */
@@ -238,7 +230,7 @@ export interface DayPlan {
  * On shift: 2 days on, 1 day off. A lifting day that lands on the last shift becomes a 45-minute express session.
  * On leave: blocks under 7 days are full recovery. Longer blocks keep the first two days and
  * the last day clear, with 2-on-1-off home sessions between them.
- * Sessions carry on in order (LA, UA, LB, UB) across the whole 70 days.
+ * Sessions carry on in order (push, pull, legs) across the whole 70 days.
  */
 const trainsOn = (pos: number, on: number, off: number, leaveTraining: boolean): boolean => {
   if (pos < on) return pos % 3 !== 2;
@@ -267,7 +259,7 @@ export function buildSchedule(
       weekday: WEEKDAYS[weekdayIndex(iso)],
       type: onShift ? 'shift' : 'leave',
       blockDay: onShift ? pos + 1 : leavePos + 1,
-      session: trains ? SESSION_ORDER[count % 4] : null,
+      session: trains ? SESSION_ORDER[count % 3] : null,
       express: trains && onShift && pos === on - 1,
       gym: onShift ? 'work' : 'home'
     });
@@ -299,9 +291,9 @@ export const templateFor = (id: SessionId): WorkoutTemplate => {
 
 /** One entry per movement. Paired slots such as "Press + Curls" become two, so each gets its own log. */
 export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFriendly: boolean): Movement[] {
-  return templateFor(id).exercises.flatMap((ex) =>
-    ex
-      .pickExercise(equipment, jointFriendly)
+  return templateFor(id).exercises.flatMap((ex) => {
+    const picked = ex.pickExercise(equipment, jointFriendly);
+    return !picked ? [] : picked
       .split(' + ')
       .map((part, i) => {
         // Dead bugs share a slot with calf raises but are counted per side.
@@ -316,8 +308,8 @@ export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFri
           rest: ex.rest,
           cue: i === 0 ? ex.leaveTopUpNote : ''
         };
-      })
-  );
+      });
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -422,28 +414,190 @@ export function menuForDay(p: UserProfile, t: Targets, day: DayPlan): ScaledMenu
 }
 
 export interface DayTimes {
+  wake: string;
   Breakfast: string;
+  Break: string;
   Lunch: string;
   Snack: string;
   Dinner: string;
   Evening: string;
   gym: string;
+  bed: string;
+  /** Hours of sleep the times allow. */
+  sleep: number;
+}
+
+/**
+ * Times are worked out in minutes from waking, so they stay in order across midnight.
+ * Aims for 8.5 hours in bed; long shifts with an evening workout can squeeze that.
+ */
+function dayMinutes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>) {
+  if (day.type === 'leave') {
+    const wake = 7 * 60 + 30;
+    return { wake, Breakfast: wake + 30, Break: wake + 180, gym: wake + 150, Lunch: wake + 270, Snack: wake + 480, Dinner: wake + 660, Evening: wake + 810, bed: wake + 900 };
+  }
+  const start = toMinutes(p.shiftStart);
+  const wake = start - (day.express ? 150 : 90);
+  const end = start + p.shiftHours * 60;
+  const gym = day.express ? start - 90 : end + 30;
+  const Dinner = end + (day.express ? 60 : 120);
+  const awake = wake + 930;
+  const Evening = Math.max(Dinner + 60, Math.min(end + 210, awake - 30));
+  return {
+    wake,
+    Breakfast: start - (day.express ? 30 : 60),
+    Break: start + Math.min(150, p.shiftHours * 15),
+    Lunch: start + p.shiftHours * 30,
+    Snack: end - 30,
+    gym,
+    Dinner,
+    Evening,
+    bed: Math.max(awake, Evening + 30)
+  };
 }
 
 export function dayTimes(p: UserProfile, day: Pick<DayPlan, 'type' | 'express'>): DayTimes {
-  if (day.type === 'leave') {
-    return { Breakfast: '08:30', Lunch: '13:00', Snack: '16:00', Dinner: '18:30', Evening: '21:00', gym: '10:30' };
-  }
-  const start = toMinutes(p.shiftStart);
-  const end = start + p.shiftHours * 60;
+  const m = dayMinutes(p, day);
   return {
-    Breakfast: toClock(start - (day.express ? 30 : 60)),
-    Lunch: toClock(start + p.shiftHours * 30),
-    Snack: toClock(end - 30),
-    gym: toClock(day.express ? start - 90 : end + 30),
-    Dinner: toClock(end + (day.express ? 60 : 120)),
-    Evening: toClock(end + 210)
+    wake: toClock(m.wake),
+    Breakfast: toClock(m.Breakfast),
+    Break: toClock(m.Break),
+    Lunch: toClock(m.Lunch),
+    Snack: toClock(m.Snack),
+    Dinner: toClock(m.Dinner),
+    Evening: toClock(m.Evening),
+    gym: toClock(m.gym),
+    bed: toClock(m.bed),
+    sleep: Math.round(((m.wake + 1440 - m.bed) / 60) * 2) / 2
   };
+}
+
+export interface PlanStep {
+  time: string;
+  /** Minutes from waking, for sorting. */
+  at: number;
+  title: string;
+  kind: 'wake' | 'meal' | 'workout' | 'walk' | 'bed';
+  lines: string[];
+  meal?: ScaledMeal;
+  recipe?: string[];
+  supplements?: string[];
+}
+
+const MEAL_TITLE: Record<MealSlot, string> = {
+  Breakfast: 'Breakfast',
+  Break: 'Break',
+  Lunch: 'Lunch',
+  Snack: 'Afternoon snack',
+  Dinner: 'Dinner',
+  Evening: 'Evening snack'
+};
+
+/** The whole day in order, from waking to bed. */
+export function dailyPlan(
+  p: UserProfile,
+  t: Targets,
+  day: Pick<DayPlan, 'type' | 'express'>,
+  menu: ScaledMenu,
+  recipes: Partial<Record<MealSlot, string[]>>,
+  training: boolean,
+  canteen: boolean
+): PlanStep[] {
+  const m = dayMinutes(p, day);
+  const clock = (mins: number) => toClock(mins);
+  const rel = (mins: number) => mins - m.wake;
+  const steps = day.type === 'shift' ? p.workSteps + t.extraSteps : p.homeSteps;
+  const caffeine = Math.min(200, Math.round((3 * p.weightKg) / 10) * 10);
+  const caffeineOk = m.bed - (m.gym - 45) >= 8 * 60;
+  const out: PlanStep[] = [];
+
+  out.push({
+    time: clock(m.wake),
+    at: 0,
+    title: 'Wake up',
+    kind: 'wake',
+    lines: [
+      'Drink 500 ml of water.',
+      `Steps today: aim for ${steps.toLocaleString('en-GB')}. Your calories are worked out for this.`,
+      ...(day.type === 'shift' && t.extraSteps > 0 ? [`That includes about ${t.extraSteps.toLocaleString('en-GB')} extra, roughly ${Math.round(t.extraSteps / 110)} minutes of walking.`] : [])
+    ]
+  });
+
+  const galley = (slot: MealSlot): string =>
+    ({
+      Breakfast: 'Eggs or yogurt, plus porridge or toast, plus fruit.',
+      Break: 'A piece of fruit and a yogurt.',
+      Lunch: 'Palm-and-a-half of lean meat or fish, one scoop of rice or potato, half a plate of veg.',
+      Snack: 'Whey shake or yogurt, plus a banana.',
+      Dinner: 'Grilled or roast protein, one scoop of carbs, half a plate of veg, sauce on the side.',
+      Evening: 'Greek yogurt, or whey in water.'
+    })[slot];
+
+  menu.meals.forEach((meal) => {
+    if (meal.slot === 'Break' && day.type !== 'shift') return;
+    const at = m[meal.slot];
+    const pre = training && !day.express && meal.slot === 'Snack';
+    const post = training && ((day.type === 'shift' && meal.slot === 'Dinner') || (day.type === 'leave' && meal.slot === 'Lunch') || (day.express && meal.slot === 'Breakfast'));
+    const title = pre ? 'Pre-workout snack' : post ? `Post-workout ${meal.slot === 'Breakfast' ? 'breakfast' : 'meal'}` : MEAL_TITLE[meal.slot];
+    const supplements: string[] = [];
+    if (meal.slot === 'Breakfast') {
+      supplements.push('Creatine monohydrate, 5 g, stirred into water or your drink', 'Vitamin D3, 10 micrograms (400 IU)', 'Omega-3 fish oil, about 1 g (optional, if you eat oily fish less than once a week)');
+    }
+    if (meal.slot === 'Break') supplements.push('None needed. Drink 500 ml of water.');
+    if (pre || (day.express && meal.slot === 'Breakfast')) {
+      // caffeine is shown on the workout step instead
+    }
+    out.push({
+      time: clock(at),
+      at: rel(at),
+      title,
+      kind: 'meal',
+      lines: canteen && day.type === 'shift'
+        ? [galley(meal.slot), `Aim for about ${Math.round(meal.macros.protein)} g protein.`]
+        : [`${Math.round(meal.macros.kcal)} kcal, ${Math.round(meal.macros.protein)} g protein`],
+      meal: canteen && day.type === 'shift' ? undefined : meal,
+      recipe: canteen && day.type === 'shift' ? undefined : recipes[meal.slot],
+      supplements: supplements.length ? supplements : undefined
+    });
+  });
+
+  if (training) {
+    out.push({
+      time: clock(m.gym),
+      at: rel(m.gym),
+      title: 'Workout',
+      kind: 'workout',
+      lines: [
+        '5 minutes easy warm-up: bike, rower or brisk walk, then 2 light sets of the first exercise.',
+        caffeineOk
+          ? `Optional: ${caffeine} mg caffeine 30 to 60 minutes before (about ${Math.max(1, Math.round(caffeine / 90))} cups of coffee).`
+          : 'Skip caffeine today: bed is less than 8 hours after this workout.'
+      ]
+    });
+  }
+
+  out.push({
+    time: clock(day.type === 'shift' ? m.Evening - 60 : m.Snack + 60),
+    at: rel(day.type === 'shift' ? m.Evening - 60 : m.Snack + 60),
+    title: 'Walk',
+    kind: 'walk',
+    lines: ['10 to 20 minutes of easy walking if you are short of your steps.']
+  });
+
+  const hours = (m.wake + 1440 - m.bed) / 60;
+  out.push({
+    time: clock(m.bed),
+    at: rel(m.bed),
+    title: 'Bed',
+    kind: 'bed',
+    lines: [
+      `Lights out by ${clock(m.bed)} for about ${Math.round(hours * 2) / 2} hours' sleep.`,
+      'Screens off 30 minutes before. A dark, cool room helps.',
+      ...(hours < 7 ? ['Long day: if you are tired, cut the workout to the first 3 exercises.'] : [])
+    ]
+  });
+
+  return out.sort((a, b) => a.at - b.at);
 }
 
 export interface ShoppingLine {
@@ -559,7 +713,7 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     workEquipment: kit(raw.workEquipment, d.workEquipment),
     homeEquipment: kit(raw.homeEquipment, d.homeEquipment),
     jointFriendly: flag(raw.jointFriendly, d.jointFriendly),
-    startDate: isIsoDate(raw.startDate) ? mondayOf(raw.startDate) : d.startDate,
+    startDate: isIsoDate(raw.startDate) ? raw.startDate : d.startDate,
     firstShift: isIsoDate(raw.firstShift) ? raw.firstShift : d.firstShift,
     leaveTraining: flag(raw.leaveTraining, d.leaveTraining),
     shiftStart:

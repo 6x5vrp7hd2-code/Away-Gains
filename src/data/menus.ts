@@ -64,7 +64,7 @@ export const FOODS: Record<FoodId, Food> = {
 export type Scale = 'p' | 'c' | 'x';
 export type MenuItem = [food: FoodId, amount: number, scale: Scale];
 
-export type MealSlot = 'Breakfast' | 'Lunch' | 'Snack' | 'Dinner' | 'Evening';
+export type MealSlot = 'Breakfast' | 'Break' | 'Lunch' | 'Snack' | 'Dinner' | 'Evening';
 export interface MenuMeal {
   slot: MealSlot;
   items: MenuItem[];
@@ -76,6 +76,7 @@ export const MENUS: Record<MenuId, { name: string; meals: MenuMeal[] }> = {
     name: 'Chicken and basmati rice',
     meals: [
       { slot: 'Breakfast', items: [['oats', 100, 'c'], ['milk', 250, 'c'], ['whey', 30, 'p'], ['berries', 100, 'x']] },
+      { slot: 'Break', items: [['yogpouch', 1, 'x'], ['apple', 1, 'x']] },
       { slot: 'Lunch', items: [['chicken', 200, 'p'], ['rice', 250, 'c'], ['veg', 150, 'x'], ['oil', 1, 'x']] },
       { slot: 'Snack', items: [['ricecake', 3, 'c'], ['pb', 20, 'c'], ['banana', 1, 'x']] },
       { slot: 'Dinner', items: [['mince', 200, 'p'], ['potato', 350, 'c'], ['greens', 100, 'x']] },
@@ -86,6 +87,7 @@ export const MENUS: Record<MenuId, { name: string; meals: MenuMeal[] }> = {
     name: 'Beef chilli and sweet potatoes',
     meals: [
       { slot: 'Breakfast', items: [['egg', 4, 'p'], ['whites', 150, 'p'], ['bread', 3, 'c'], ['banana', 1, 'x']] },
+      { slot: 'Break', items: [['yogurt', 150, 'x'], ['berries', 80, 'x']] },
       { slot: 'Lunch', items: [['mince', 200, 'p'], ['tomatoes', 150, 'x'], ['rice', 250, 'c'], ['greens', 100, 'x']] },
       { slot: 'Snack', items: [['yogpouch', 1, 'x'], ['apple', 1, 'x'], ['almonds', 25, 'c']] },
       { slot: 'Dinner', items: [['chicken', 200, 'p'], ['sweetpotato', 350, 'c'], ['veg', 150, 'x'], ['oil', 1, 'x']] },
@@ -96,6 +98,7 @@ export const MENUS: Record<MenuId, { name: string; meals: MenuMeal[] }> = {
     name: 'Turkey, salmon and wholewheat pasta',
     meals: [
       { slot: 'Breakfast', items: [['yogurt', 300, 'p'], ['whey', 30, 'p'], ['granola', 80, 'c'], ['apple', 1, 'x']] },
+      { slot: 'Break', items: [['banana', 1, 'x'], ['almonds', 20, 'x']] },
       { slot: 'Lunch', items: [['turkey', 200, 'p'], ['pasta', 110, 'c'], ['passata', 150, 'x']] },
       { slot: 'Snack', items: [['bread', 2, 'c'], ['tuna', 1, 'x'], ['mayo', 1, 'x']] },
       { slot: 'Dinner', items: [['salmon', 220, 'p'], ['rice', 250, 'c'], ['asparagus', 150, 'x']] },
@@ -103,7 +106,7 @@ export const MENUS: Record<MenuId, { name: string; meals: MenuMeal[] }> = {
     ]
   },
   leave: {
-    name: 'Leave-day menu',
+    name: 'Home-day menu',
     meals: [
       { slot: 'Breakfast', items: [['egg', 3, 'p'], ['whites', 150, 'p'], ['bread', 2, 'c']] },
       { slot: 'Lunch', items: [['chicken', 200, 'p'], ['rice', 150, 'c'], ['veg', 200, 'x'], ['oil', 2, 'c']] },
@@ -114,18 +117,54 @@ export const MENUS: Record<MenuId, { name: string; meals: MenuMeal[] }> = {
 };
 
 export interface Supplement {
-  id: 'whey' | 'creatine' | 'd3omega' | 'magnesium';
+  id: 'creatine' | 'vitd' | 'omega3' | 'caffeine' | 'whey';
   name: string;
   dose: string;
   when: string;
 }
 
+/** Only supplements with good evidence. Whey is food, and is already counted in the menus. */
 export const SUPPLEMENTS: Supplement[] = [
-  { id: 'whey', name: 'Whey protein', dose: '30–45 g', when: 'After training, or mixed into oats or yogurt' },
-  { id: 'creatine', name: 'Creatine monohydrate', dose: '5 g', when: 'Every day, at any time you will remember' },
-  { id: 'd3omega', name: 'Vitamin D3 and omega-3', dose: '2,000–4,000 IU D3, 1–2 g EPA/DHA', when: 'With breakfast' },
-  { id: 'magnesium', name: 'Magnesium glycinate', dose: '300–400 mg', when: '30–60 minutes before sleep' }
+  { id: 'creatine', name: 'Creatine monohydrate', dose: '3–5 g a day', when: 'With breakfast, every day, including rest days' },
+  { id: 'vitd', name: 'Vitamin D3', dose: '10 micrograms (400 IU) a day', when: 'With breakfast. The NHS advises it for everyone in the UK from October to March' },
+  { id: 'omega3', name: 'Omega-3 fish oil (optional)', dose: 'About 1 g EPA and DHA', when: 'With breakfast, if you eat oily fish less than once a week' },
+  { id: 'caffeine', name: 'Caffeine (optional)', dose: '3 mg per kg of body weight, no more than 200 mg', when: '30 to 60 minutes before training, and never within 8 hours of bed' },
+  { id: 'whey', name: 'Whey protein', dose: 'As listed in your meals', when: 'Already counted in your food' }
 ];
+
+/** How to make each meal. Amounts come from the day's scaled menu. */
+export const RECIPES: Record<MenuId, Partial<Record<MealSlot, string[]>>> = {
+  A: {
+    Breakfast: ['Mix the oats and milk in a bowl.', 'Microwave for 2 to 3 minutes, stirring halfway.', 'Let it cool for a minute, stir in the whey, then top with the berries.'],
+    Break: ['Eat the yogurt pouch and the apple. Nothing to cook.'],
+    Lunch: ['Batch cook: bake the chicken at 200°C for 20 to 25 minutes, until no pink is left inside.', 'Cook the rice and steam or microwave the veg.', 'Portion into tubs with the oil drizzled over. Keeps 3 days in the fridge.'],
+    Snack: ['Spread the peanut butter on the rice cakes. Eat with the banana.'],
+    Dinner: ['Brown the mince in a non-stick pan for 8 to 10 minutes and season.', 'Boil the baby potatoes for 15 to 20 minutes.', 'Steam the greens for 4 minutes and serve together.'],
+    Evening: ['Stir the whey into the yogurt until smooth. Sprinkle the granola on top.']
+  },
+  B: {
+    Breakfast: ['Whisk the eggs and egg whites.', 'Scramble in a non-stick pan over a low heat for 3 to 4 minutes.', 'Serve on the toast with the banana on the side.'],
+    Break: ['Spoon the yogurt into a tub and top with the berries.'],
+    Lunch: ['Brown the mince, add the chopped tomatoes and chilli spices.', 'Simmer for 15 minutes until thick.', 'Serve with the rice and greens. Batch cook 3 days at once.'],
+    Snack: ['Eat the yogurt pouch, the apple and the almonds.'],
+    Dinner: ['Cut the sweet potato into wedges and roast at 200°C for 30 minutes.', 'Bake the chicken alongside for 20 to 25 minutes.', 'Steam the veg and drizzle the oil over before serving.'],
+    Evening: ['Mix the whey into the yogurt. Top with the berries and eat with the rice cakes.']
+  },
+  C: {
+    Breakfast: ['Stir the whey into the yogurt.', 'Top with the granola and chopped apple.'],
+    Break: ['Eat the banana and the almonds.'],
+    Lunch: ['Cook the pasta for 10 to 12 minutes.', 'Brown the turkey mince, then add the passata and spinach and simmer for 5 minutes.', 'Stir through the pasta. Batch cook 3 days at once.'],
+    Snack: ['Mix the tuna with the mayo and make a sandwich with the bread.'],
+    Dinner: ['Bake the salmon at 200°C for 12 to 15 minutes.', 'Cook the rice and steam the asparagus or peas for 4 minutes.'],
+    Evening: ['Mix the oats and whey with water or milk into a thick porridge. Microwave for 90 seconds.']
+  },
+  leave: {
+    Breakfast: ['Whisk the eggs and egg whites and scramble over a low heat.', 'Serve on the toast.'],
+    Lunch: ['Pan-fry the chicken in the oil for 6 to 7 minutes each side.', 'Serve with the rice and veg.'],
+    Dinner: ['Brown the mince in the oil and season.', 'Boil the potatoes for 15 to 20 minutes and steam the greens. Serve together.'],
+    Evening: ['Mix the whey into the yogurt. Top with the berries and almonds.']
+  }
+};
 
 export const SUPPLEMENT_SAFETY =
   'Supplements are optional. Check with a pharmacist or doctor first if you take medication, are pregnant, or have a kidney, heart or other medical condition.';

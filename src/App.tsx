@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from './data/equipmentMap';
 import type { EquipmentItem, SessionId } from './data/equipmentMap';
-import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
+import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
 import { FormFigure, Icon } from './components/Art';
 import type { IconName } from './components/Art';
 import { BookletPage, BookletSheet, PAGES_PER_VOLUME, PrintableBooklet, SIDES } from './components/Booklet';
@@ -10,12 +10,12 @@ import type { BookletProps, Volume } from './components/Booklet';
 import { LogoMark, Wordmark } from './components/Logo';
 import { Welcome } from './components/Welcome';
 import {
-  EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, addDays, buildSchedule, calcTargets,
-  cleanNumber, currentDay, dayTimes, emptySets, formatDate, isIsoDate, lastSets, loadData, makeBackup, menuForWeek, mondayOf,
-  movementsFor, parseBackup, portionText, sanitiseProfile, saveData, scaleMenu, shoppingList, thisMonday
+  EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, buildSchedule, calcTargets,
+  cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, isIsoDate, lastSets, loadData, makeBackup, menuForWeek,
+  movementsFor, parseBackup, portionText, sanitiseProfile, saveData, scaleMenu, shoppingList, todayIso
 } from './lib/engine';
 import type {
-  AppData, DayPlan, GalleyLogs, Macros, MenuChoice, Movement, ScaledMenu, SessionLog, SetEntry, Targets, UserProfile,
+  AppData, DayPlan, GalleyLogs, Macros, MenuChoice, Movement, SessionLog, SetEntry, Targets, UserProfile,
   WorkoutLogs
 } from './lib/engine';
 
@@ -157,15 +157,16 @@ const cleanLong = (raw: string, decimals: boolean): string => {
 
 /** Four large taps instead of a number box; the exact figure stays editable in Settings. */
 const STEP_LEVELS = [
-  { id: 4000, label: 'Mostly sitting' },
-  { id: 8000, label: 'A bit of both' },
-  { id: 12000, label: 'On my feet' },
-  { id: 16000, label: 'Always moving' }
+  { id: 4000, label: 'Sitting: 4,000' },
+  { id: 8000, label: 'Mixed: 8,000' },
+  { id: 12000, label: 'On my feet: 12,000' },
+  { id: 16000, label: 'Always moving: 16,000' }
 ];
 
 const GYMS: { id: string; label: string; kit: EquipmentItem[] }[] = [
-  { id: 'full', label: 'Full gym', kit: ['barbell_rack', 'dumbbells', 'cables', 'leg_machines', 'upper_machines', 'pullup_dip', 'bands_bodyweight'] },
-  { id: 'basic', label: 'Dumbbells and bench', kit: ['dumbbells', 'bands_bodyweight'] },
+  { id: 'full', label: 'Full gym', kit: ['barbell_rack', 'dumbbells', 'kettlebells', 'cables', 'leg_machines', 'upper_machines', 'pullup_dip', 'bands_bodyweight'] },
+  { id: 'basic', label: 'Dumbbells, kettlebells and bench', kit: ['dumbbells', 'kettlebells', 'bands_bodyweight'] },
+  { id: 'kb', label: 'Kettlebells only', kit: ['kettlebells', 'bands_bodyweight'] },
   { id: 'none', label: 'Bands or bodyweight', kit: ['bands_bodyweight'] }
 ];
 const gymId = (kit: EquipmentItem[]): string =>
@@ -189,21 +190,18 @@ function RotaFields({ profile, patch }: { profile: UserProfile; patch: Patch }) 
           }}
         />
       </label>
-      <div>
-        <p className="mb-2 text-dim">Start the 70 days</p>
-        <Choice<string>
-          label="Start week"
+      <label className="block max-w-sm text-dim">
+        <span className="mb-1 block">Day 1 of your 70 days</span>
+        <input
+          type="date"
+          className="field"
           value={profile.startDate}
-          options={[
-            ...(profile.startDate !== thisMonday() && profile.startDate !== addDays(thisMonday(), 7)
-              ? [{ id: profile.startDate, label: `Monday ${formatDate(profile.startDate)}` }]
-              : []),
-            { id: thisMonday(), label: 'This week' },
-            { id: addDays(thisMonday(), 7), label: `Next Monday, ${formatDate(addDays(thisMonday(), 7))}` }
-          ]}
-          onChange={(startDate) => patch({ startDate })}
+          onChange={(e) => {
+            if (isIsoDate(e.target.value)) patch({ startDate: e.target.value });
+          }}
         />
-      </div>
+        <span className="mt-1 block text-sm">{profile.startDate === todayIso() ? 'Starts today.' : `Starts ${formatDate(profile.startDate, true)}.`}</span>
+      </label>
       {ROTATIONS[profile.rotation].off >= 7 && (
         <label className="flex min-h-[44px] items-center gap-3">
           <input type="checkbox" className="h-6 w-6 accent-amber" checked={profile.leaveTraining} onChange={(e) => patch({ leaveTraining: e.target.checked })} />
@@ -255,8 +253,15 @@ function WorkFields({ profile, patch }: { profile: UserProfile; patch: Patch }) 
   return (
     <div className="space-y-5">
       <div>
-        <p className="mb-2 text-dim">How active is your shift?</p>
-        <Choice<number> label="Activity on shift" value={profile.workSteps} options={STEP_LEVELS} onChange={(workSteps) => patch({ workSteps })} />
+        <p className="mb-1 text-dim">Your average daily steps</p>
+        <p className="mb-3 text-sm text-dim">Check your phone's health app or your watch. Not sure? Tap the closest.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <NumberField label="At work" value={profile.workSteps} limits={LIMITS.workSteps} onChange={(workSteps) => patch({ workSteps })} />
+          <NumberField label="At home" value={profile.homeSteps} limits={LIMITS.homeSteps} onChange={(homeSteps) => patch({ homeSteps })} />
+        </div>
+        <div className="mt-3">
+          <Choice<number> label="Typical steps at work" value={profile.workSteps} options={STEP_LEVELS} onChange={(workSteps) => patch({ workSteps })} />
+        </div>
       </div>
       <div>
         <p className="mb-2 text-dim">Who makes your food on shift?</p>
@@ -329,12 +334,12 @@ function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Pat
 
 /** Names people use, instead of the short codes in the printed logbook. */
 const WORKOUT_NAME: Record<SessionId, string> = {
-  lower_a: 'Legs 1',
-  upper_a: 'Upper body 1',
-  lower_b: 'Legs 2',
-  upper_b: 'Upper body 2'
+  push: 'Push: chest, shoulders, triceps',
+  pull: 'Pull: back, biceps',
+  legs: 'Legs and core'
 };
-const WORKOUT_WORD: Record<SessionId, string> = { lower_a: 'Legs', upper_a: 'Upper', lower_b: 'Legs', upper_b: 'Upper' };
+const WORKOUT_SHORT: Record<SessionId, string> = { push: 'Push day', pull: 'Pull day', legs: 'Leg day' };
+const WORKOUT_WORD: Record<SessionId, string> = { push: 'Push', pull: 'Pull', legs: 'Legs' };
 const PLACE = { shift: 'At work', leave: 'At home' } as const;
 
 const isLogged = (s: SetEntry): boolean => s.reps !== '';
@@ -561,31 +566,8 @@ function Workout({
   );
 }
 
-function MealList({ menu, times }: { menu: ScaledMenu; times: ReturnType<typeof dayTimes> }) {
-  return (
-    <ul className="divide-y divide-white/10">
-      {menu.meals.map((meal) => (
-        <li key={meal.slot}>
-          <details className="more">
-            <summary className="flex min-h-[60px] cursor-pointer items-center gap-3 py-2">
-              <span className="w-14 shrink-0 text-dim">{times[meal.slot]}</span>
-              <span className="flex-1 text-lg font-semibold">{meal.slot}</span>
-              <span className="text-sm text-dim">{Math.round(meal.macros.kcal)} kcal</span>
-              <Icon name="right" className="chevron h-5 w-5 shrink-0 text-dim" />
-            </summary>
-            <div className="pb-4 pl-[68px]">
-              <p>{meal.items.map((i) => portionText(i.food, i.amount)).join(', ')}</p>
-              <p className="mt-1 text-sm text-dim">{Math.round(meal.macros.protein)} g protein</p>
-            </div>
-          </details>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function TodayTab({
-  profile, patch, day, today, targets, workouts, schedule, galleyLog, onGalley, onLog, onToday
+  profile, patch, day, today, targets, workouts, schedule, galleyLog, onGalley, onLog, onToday, picked
 }: {
   profile: UserProfile;
   patch: Patch;
@@ -598,6 +580,7 @@ function TodayTab({
   onGalley: (log: Record<string, number>) => void;
   onLog: (iso: string, session: SessionId, log: SessionLog) => void;
   onToday: () => void;
+  picked: boolean;
 }) {
   const [session, setSession] = useState<SessionId | null>(day.session);
   const [gym, setGym] = useState<'work' | 'home'>(day.gym);
@@ -614,11 +597,13 @@ function TodayTab({
   const menu = day.type === 'shift' ? scaleMenu(menuForWeek(profile.menu, day.week), food) : scaleMenu('leave', food);
   const list = shoppingList(profile, targets, schedule.filter((d) => d.week === day.week));
   const isToday = day.iso === today;
+  const times = dayTimes(profile, { type: day.type, express });
+  const plan = dailyPlan(profile, targets, { type: day.type, express }, menu, RECIPES[menu.id], Boolean(session), canteen);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <header>
-        {!isToday && (
+        {picked && (
           <button type="button" onClick={onToday} className="mb-3 inline-flex min-h-[44px] items-center gap-1 font-semibold text-amber">
             <Icon name="left" /> Back to today
           </button>
@@ -635,53 +620,130 @@ function TodayTab({
       <section className="card p-5 sm:p-6">
         {session ? (
           <>
-            <h1 className="display text-4xl sm:text-5xl">{WORKOUT_NAME[session]}</h1>
+            <p className="text-dim">Workout at {times.gym}</p>
+            <h1 className="display mt-1 text-3xl sm:text-5xl">{WORKOUT_NAME[session]}</h1>
             <p className="mt-2 text-dim">
-              {express ? `Short session before work, about ${dayTimes(profile, day).gym}. ` : ''}
-              {moves.length} exercises · about {express ? 35 : 50} minutes
+              {moves.length} exercises · about {express ? 35 : 55} minutes{express ? ' · short session before work' : ''}
             </p>
-            <ol className="mt-4 space-y-1">
-              {moves.map((m) => {
-                const done = (log.sets[m.name] ?? []).filter(isLogged).length >= m.sets;
-                return (
-                  <li key={m.name} className="flex items-center gap-3">
-                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${done ? 'bg-amber text-carbon' : 'border border-rail'}`}>{done && <Icon name="check" className="h-4 w-4" />}</span>
-                    <span className={done ? 'text-dim' : ''}>{m.name}</span>
-                  </li>
-                );
-              })}
-            </ol>
             {log.done ? (
-              <div className="mt-6 flex items-center justify-between gap-3">
+              <div className="mt-5 flex items-center justify-between gap-3">
                 <p className="flex items-center gap-2 text-lg font-semibold text-amber">
                   <Icon name="check" /> Done
                 </p>
                 <Button onClick={() => setRunning(true)}>See my sets</Button>
               </div>
             ) : (
-              <button type="button" onClick={() => setRunning(true)} className="mt-6 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
+              <button type="button" onClick={() => setRunning(true)} className="mt-5 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
                 {setsLogged > 0 ? `Carry on (${setsLogged} of ${setsPlanned} sets)` : 'Start workout'}
               </button>
             )}
           </>
         ) : (
           <>
-            <h1 className="display text-4xl sm:text-5xl">Rest day</h1>
-            <p className="mt-2 text-dim">No workout. A walk or ten minutes of stretching is plenty.</p>
+            <h1 className="display text-3xl sm:text-5xl">Rest day</h1>
+            <p className="mt-2 text-dim">No workout. Hit your steps and eat to plan.</p>
           </>
         )}
       </section>
 
       <section>
-        <h2 className="mb-1 text-2xl">{isToday ? "Today's food" : 'Food'}</h2>
-        <p className="mb-3 text-dim">
+        <h2 className="mb-1 text-2xl">{isToday ? 'Your day' : 'The day'}</h2>
+        <p className="mb-4 text-dim">
           <span className="font-semibold text-white">{num(food.kcal)} kcal</span> · {food.protein} g protein · {food.carbs} g carbs · {food.fat} g fat
         </p>
-        {canteen ? (
-          <GalleyLogger target={food} log={galleyLog} onChange={onGalley} />
-        ) : (
-          <div className="card px-5">
-            <MealList menu={menu} times={dayTimes(profile, { type: day.type, express: false })} />
+        <ol className="space-y-3">
+          {plan.map((step) => {
+            const open = step.kind === 'meal' || step.kind === 'workout';
+            const body = (
+              <div className="pb-4 pl-[68px] pr-2">
+                {step.lines.map((l) => (
+                  <p key={l} className="mb-1 text-dim">{l}</p>
+                ))}
+                {step.meal && (
+                  <ul className="mt-2 space-y-1">
+                    {step.meal.items.map((i) => (
+                      <li key={i.food} className="flex gap-2">
+                        <span className="text-amber">•</span>
+                        {portionText(i.food, i.amount)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {step.recipe && (
+                  <>
+                    <p className="mt-3 font-semibold">How to make it</p>
+                    <ol className="mt-1 list-decimal space-y-1 pl-5 text-dim">
+                      {step.recipe.map((r) => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ol>
+                  </>
+                )}
+                {step.supplements && (
+                  <>
+                    <p className="mt-3 font-semibold">Supplements</p>
+                    <ul className="mt-1 space-y-1 text-dim">
+                      {step.supplements.map((x) => (
+                        <li key={x}>{x}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {step.kind === 'workout' && session && (
+                  <>
+                    <ol className="mt-3 space-y-2">
+                      {moves.map((m, i) => (
+                        <li key={m.name} className="rounded bg-raised p-3">
+                          <p className="font-semibold">
+                            {i + 1}. {m.name}
+                          </p>
+                          <p className="text-sm text-dim">
+                            {m.muscleGroup} · {m.setsReps} · rest {m.rest}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                    {!log.done && (
+                      <button type="button" onClick={() => setRunning(true)} className="mt-3 min-h-[52px] w-full rounded bg-amber font-bold text-carbon hover:bg-white">
+                        Start workout
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+            const head = (
+              <>
+                <span className="relative z-10 w-14 shrink-0 rounded bg-carbon py-1 text-center font-semibold tabular-nums">{step.time}</span>
+                <span className="flex-1 text-lg font-semibold">{step.title}</span>
+              </>
+            );
+            if (!open) {
+              return (
+                <li key={step.title + step.time} className="card">
+                  <div className="flex min-h-[56px] items-center gap-3 px-3 pt-3">{head}</div>
+                  {body}
+                </li>
+              );
+            }
+            if (step.kind === 'workout' && !session) return null;
+            return (
+              <li key={step.title + step.time} className="card">
+                <details className="more" open={step.kind === 'workout'}>
+                  <summary className="flex min-h-[60px] cursor-pointer items-center gap-3 px-3 py-2">
+                    {head}
+                    {step.meal && <span className="text-sm text-dim">{Math.round(step.meal.macros.kcal)} kcal</span>}
+                    <Icon name="right" className="chevron h-5 w-5 shrink-0 text-dim" />
+                  </summary>
+                  {body}
+                </details>
+              </li>
+            );
+          })}
+        </ol>
+        {canteen && (
+          <div className="mt-4">
+            <GalleyLogger target={food} log={galleyLog} onChange={onGalley} />
           </div>
         )}
       </section>
@@ -716,7 +778,7 @@ function TodayTab({
         )}
         <More title={session ? 'Change the workout' : 'Train anyway'}>
           <p className="mb-2 text-dim">Workout</p>
-          <Choice<string> label="Workout" value={session ?? ''} options={WORKOUT_TEMPLATES.map((t) => ({ id: t.id, label: WORKOUT_NAME[t.id] }))} onChange={(id) => setSession(id as SessionId)} />
+          <Choice<string> label="Workout" value={session ?? ''} options={WORKOUT_TEMPLATES.map((t) => ({ id: t.id, label: WORKOUT_SHORT[t.id] }))} onChange={(id) => setSession(id as SessionId)} />
           <p className="mb-2 mt-4 text-dim">Gym</p>
           <Choice<'work' | 'home'>
             label="Gym"
@@ -745,7 +807,7 @@ function TodayTab({
 
       {running && session && (
         <Workout
-          title={WORKOUT_NAME[session]}
+          title={WORKOUT_SHORT[session]}
           moves={moves}
           log={log}
           history={(name) => lastSets(workouts, day.iso, name)}
@@ -896,8 +958,8 @@ function PlanTab({
           <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home. Tap a day to open it.
         </p>
       <div className="grid grid-cols-7 gap-1 text-center text-sm text-dim sm:gap-2">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-          <span key={d}>{d}</span>
+        {weeks[0].map((d) => (
+          <span key={d.weekday}>{d.weekday.slice(0, 3)}</span>
         ))}
       </div>
       {weeks.map((week, w) => (
@@ -1103,7 +1165,7 @@ function SettingsTab({ profile, patch, targets, data, restore }: { profile: User
             />
           </label>
           <NumberField label="Shift hours" value={profile.shiftHours} limits={LIMITS.shiftHours} step={0.5} onChange={(shiftHours) => patch({ shiftHours })} />
-          <NumberField label="Steps on shift" value={profile.workSteps} limits={LIMITS.workSteps} onChange={(workSteps) => patch({ workSteps })} />
+
           <NumberField label="Steps on leave" value={profile.homeSteps} limits={LIMITS.homeSteps} onChange={(homeSteps) => patch({ homeSteps })} />
         </div>
       </More>
@@ -1384,13 +1446,13 @@ export default function App() {
           {tab === 'today' && finished && !pickedDay && (
             <div className="mx-auto mb-4 max-w-2xl rounded border border-amber p-4">
               <p className="mb-3 text-lg font-semibold">You have finished your 70 days: {done.size} workouts done.</p>
-              <Button kind="main" onClick={() => patch({ startDate: mondayOf(today) })}>
+              <Button kind="main" onClick={() => patch({ startDate: today })}>
                 Start another 70 days
               </Button>
             </div>
           )}
           {tab === 'today' && today < schedule[0].iso && !pickedDay && (
-            <p className="mx-auto mb-4 max-w-2xl text-amber">Your plan starts on Monday {formatDate(schedule[0].iso)}. This is day 1.</p>
+            <p className="mx-auto mb-4 max-w-2xl text-amber">Your plan starts on {schedule[0].weekday} {formatDate(schedule[0].iso)}. This is day 1.</p>
           )}
 
           {tab === 'today' && (
@@ -1406,6 +1468,7 @@ export default function App() {
               galleyLog={galley[openDay.iso] ?? {}}
               onGalley={(log) => setGalley((prev) => ({ ...prev, [openDay.iso]: log }))}
               onToday={() => setPickedDay(null)}
+              picked={pickedDay !== null && pickedDay !== today}
               onLog={(iso, session, log) => setWorkouts((prev) => ({ ...prev, [iso]: { ...prev[iso], [session]: log } }))}
             />
           )}
