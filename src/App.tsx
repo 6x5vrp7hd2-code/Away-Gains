@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES, kbSession } from './data/equipmentMap';
-import type { EquipmentItem, KbSession, SessionId } from './data/equipmentMap';
+import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from './data/equipmentMap';
+import { KB_SESSIONS, kbSession } from './data/kettlebells';
+import type { KbGroup, KbSession } from './data/kettlebells';
+import type { EquipmentItem, SessionId } from './data/equipmentMap';
 import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
 import { Icon } from './components/Art';
-import { MoveDemo, hasDemo, stepsFor } from './components/MoveDemo';
+import { MoveDemo, Player, hasDemo, stepsFor } from './components/MoveDemo';
+import { filmOfSession } from './lib/moves';
 import type { IconName } from './components/Art';
-import { BookletPage, BookletSheet, PAGES_PER_VOLUME, PrintableBooklet, SIDES } from './components/Booklet';
+import { BookletPage, BookletSheet, PrintableBooklet, pagesIn, sidesOf } from './components/Booklet';
 import type { BookletProps, Volume } from './components/Booklet';
 import { LogoMark, Wordmark } from './components/Logo';
 import { PhotoPrompt, PhotosPanel } from './components/Photos';
@@ -619,7 +622,7 @@ function Summary({
 }
 
 /** A button that opens a looping animation of the movement, with its coaching cue. */
-function WatchHow({ name, cue }: { name: string; cue?: string }) {
+function WatchHow({ name, cue, text = 'Watch how' }: { name: string; cue?: string; text?: string }) {
   const [open, setOpen] = useState(false);
   if (!hasDemo(name)) return null;
   return (
@@ -628,7 +631,7 @@ function WatchHow({ name, cue }: { name: string; cue?: string }) {
         <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
           <path d="M8 5v14l11-7z" fill="currentColor" />
         </svg>
-        Watch how
+        {text}
       </button>
       {open && (
         <div role="dialog" aria-modal="true" aria-label={`How to do ${name}`} className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-4 sm:items-center">
@@ -656,78 +659,137 @@ function WatchHow({ name, cue }: { name: string; cue?: string }) {
   );
 }
 
-/** The movements of a session, each with its demo. */
-function KbMoves({ moves }: { moves: string[] }) {
+const short = (move: string) => move.replace('Kettlebell ', '');
+
+/** The movements of a session, each with its reps, cue and demo. */
+function KbMoves({ session }: { session: KbSession }) {
   return (
-    <ul className="space-y-2">
-      {moves.map((m) => (
-        <li key={m} className="rounded bg-raised p-3">
-          <p className="font-semibold">{m.replace('Kettlebell ', '')}</p>
-          <p className="text-sm text-dim">{stepsFor(m)[0]}</p>
-          <WatchHow name={m} />
+    <ol className="space-y-2">
+      {session.items.map((x, i) => (
+        <li key={x.move} className="rounded bg-raised p-3">
+          <p className="flex items-baseline justify-between gap-3 font-semibold">
+            <span>
+              {i + 1}. {short(x.move)}
+            </span>
+            <span className="shrink-0 text-amber">{x.reps}</span>
+          </p>
+          <p className="text-sm text-dim">{x.cue}</p>
+          <div className="flex flex-wrap gap-2">
+            <WatchHow name={x.move} />
+            {x.or && <WatchHow name={x.or} text={`Easier: ${short(x.or).toLowerCase()}`} />}
+          </div>
         </li>
       ))}
-    </ul>
+    </ol>
   );
 }
 
-/** Runs a kettlebell session block by block, with a demo of what to do now. */
-function KbRunner({ session, done, onDone, onClose }: { session: KbSession; done: boolean; onDone: () => void; onClose: () => void }) {
-  const { blocks } = session;
-  const length = blocks.reduce((n, b) => n + b.secs, 0);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
+/** Plays a whole session from start to finish. */
+function SessionFilm({ session, left = false, className, hint }: { session: KbSession; left?: boolean; className?: string; hint?: boolean }) {
+  const film = useMemo(() => filmOfSession(session, left), [session, left]);
+  return <Player key={`${session.id}${left}`} film={film} label={session.name} className={className} hint={hint} />;
+}
+
+/** Every session, to read, watch or do. */
+function KbLibrary({ onPick, now }: { onPick: (s: KbSession) => void; now?: string }) {
+  const groups: [KbGroup, string][] = [
+    ['Foundation', 'Start here. Learn the six basics.'],
+    ['Circuits', 'Five exercises with a short rest after each.'],
+    ['Flows', 'Five moves joined up. The bell stays off the floor.'],
+    ['Timed', 'Follow the clock.']
+  ];
+  return (
+    <div className="space-y-5">
+      {groups.map(([g, text]) => (
+        <div key={g}>
+          <p className="font-semibold">{g}</p>
+          <p className="mb-2 text-sm text-dim">{text}</p>
+          <ul className="space-y-2">
+            {KB_SESSIONS.filter((x) => x.group === g).map((x) => (
+              <li key={x.id}>
+                <button type="button" onClick={() => onPick(x)} className={`flex min-h-[60px] w-full items-center gap-3 rounded border-2 p-3 text-left ${x.id === now ? 'border-amber bg-carbon' : 'border-transparent bg-raised hover:bg-rail'}`}>
+                  <span className="flex-1">
+                    <span className="block font-semibold leading-tight">{x.name}</span>
+                    <span className="block text-sm text-dim">{x.minutes} minutes</span>
+                  </span>
+                  <Icon name="right" className="h-5 w-5 shrink-0 text-dim" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Runs a kettlebell session: timed parts count down, rep parts wait for you to tap. */
+function KbRunner({ session, early, done, onDone, onClose }: { session: KbSession; early: boolean; done: boolean; onDone: () => void; onClose: () => void }) {
+  const [least, most] = session.rounds;
+  const [rounds, setRounds] = useState(early ? least : most);
+  const blocks = useMemo(() => session.plan(rounds), [session, rounds]);
+  /** Block being done and when it began. */
+  const [at, setAt] = useState<{ i: number; from: number } | null>(null);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [finished, setFinished] = useState(done);
   const [show, setShow] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const finish = () => {
+    setFinished(true);
+    onDone();
+  };
+  const go = (i: number, from = Date.now()) => {
+    if (i >= blocks.length) finish();
+    else {
+      setAt({ i, from });
+      setNow(Date.now());
+      setShow('');
+      if (!at) box.current?.scrollTo(0, 0);
+      if ('vibrate' in navigator) navigator.vibrate?.(blocks[i].moves.length ? [250] : [100, 80, 100]);
+    }
+  };
   useEffect(() => {
-    if (!startedAt || pausedAt || finished) return;
+    if (!at || pausedAt || finished) return;
     const t = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(t);
-  }, [startedAt, pausedAt, finished]);
-  const elapsed = startedAt ? Math.max(0, Math.floor(((pausedAt ?? now) - startedAt) / 1000)) : 0;
-  let slot = 0;
-  let into = elapsed;
-  while (slot < blocks.length - 1 && into >= blocks[slot].secs) {
-    into -= blocks[slot].secs;
-    slot++;
-  }
-  const block = blocks[slot];
-  const next = blocks[slot + 1];
-  const resting = block.moves.length === 0;
-  // While resting, show what comes next.
-  const options = resting ? next?.moves ?? [] : block.moves;
-  const demo = options.includes(show) ? show : options[0];
-  const last = useRef<{ v: number }>({ v: -1 });
+  }, [at, pausedAt, finished]);
   useEffect(() => {
-    if (startedAt && !finished && elapsed >= length) {
-      setFinished(true);
-      onDone();
+    if (!at || pausedAt || finished) return;
+    // Catch up if the phone was asleep, but stop at the first part that needs a tap.
+    let { i, from } = at;
+    while (i < blocks.length && blocks[i].secs > 0 && now - from >= blocks[i].secs * 1000) {
+      from += blocks[i].secs * 1000;
+      i++;
     }
-    const box = last.current;
-    if (startedAt && box && slot !== box.v) {
-      box.v = slot;
-      if ('vibrate' in navigator) navigator.vibrate?.(resting ? [100, 80, 100] : [250]);
-    }
-  }, [elapsed]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (i !== at.i) go(i, i < blocks.length && blocks[i].secs === 0 ? now : from);
+  }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = '';
     };
   }, []);
-  const finish = () => {
-    setFinished(true);
-    onDone();
-  };
+
+  const block = at ? blocks[at.i] : null;
+  const next = at ? blocks[at.i + 1] : null;
+  const resting = block !== null && block.moves.length === 0;
+  const source = resting ? next : block;
+  const options = source?.moves ?? [];
+  const pick = options.some((x) => x.move === show) ? show : source?.flow ? '' : options[0]?.move ?? '';
+  const spent = at ? Math.max(0, Math.floor(((pausedAt ?? now) - at.from) / 1000)) : 0;
+  const total = Math.max(...blocks.map((x) => x.round ?? 0));
+  const roundText = source?.round ? (session.group === 'Foundation' ? `Set ${source.round} of 3` : `Round ${source.round} of ${total}`) : `${(at?.i ?? 0) + 1} of ${blocks.length}`;
+  const cue = session.items.find((x) => x.move === pick)?.cue;
+
   return (
-    <div role="dialog" aria-modal="true" aria-label={session.name} className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-carbon text-white">
+    <div ref={box} role="dialog" aria-modal="true" aria-label={session.name} className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-carbon text-white">
       <div className="flex items-center justify-between px-5 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
         <button type="button" onClick={onClose} className="min-h-[44px] pr-4 font-semibold text-dim hover:text-white">
           Close
         </button>
         <p className="font-semibold">Kettlebells</p>
-        {finished ? (
+        {finished || !at ? (
           <span className="w-16" />
         ) : (
           <button type="button" onClick={finish} className="min-h-[44px] rounded bg-raised px-4 font-semibold text-amber hover:bg-rail">
@@ -744,72 +806,103 @@ function KbRunner({ session, done, onDone, onClose }: { session: KbSession; done
             <h2 className="display text-4xl">Session done</h2>
             <p className="mt-3 text-dim">Saved. Now eat, and drink plenty of water.</p>
             <button type="button" onClick={onClose} className="mt-8 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">
-              Back to today
+              Back
             </button>
           </div>
-        ) : !startedAt ? (
+        ) : !block ? (
           <>
             <h2 className="display mt-4 text-3xl">{session.name}</h2>
             <p className="mt-2 text-lg font-semibold text-amber">{session.minutes} minutes</p>
-            <ol className="mt-4 list-decimal space-y-1 pl-5">
+            <SessionFilm session={session} className="mt-4" hint />
+            <ol className="mt-5 list-decimal space-y-1 pl-5">
               {session.how.map((x) => (
                 <li key={x}>{x}</li>
               ))}
             </ol>
-            <p className="mt-3 text-dim">{session.bell}</p>
-            <div className="mt-5">
-              <KbMoves moves={session.moves} />
-            </div>
-            <button type="button" onClick={() => { setStartedAt(Date.now()); setNow(Date.now()); }} className="mt-6 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
-              Start the timer
+            <h3 className="mb-2 mt-6 text-xl">Warm up for 5 minutes</h3>
+            <ul className="space-y-2">
+              {session.warmup.map((m) => (
+                <li key={m} className="flex items-center justify-between gap-3 rounded bg-raised px-3 pb-2">
+                  <span className="pt-2 font-semibold">{m}</span>
+                  <WatchHow name={m} text="Watch" />
+                </li>
+              ))}
+            </ul>
+            <h3 className="mb-2 mt-6 text-xl">The moves</h3>
+            <KbMoves session={session} />
+            <h3 className="mb-1 mt-6 text-xl">Choosing your bell</h3>
+            <p className="text-dim">{session.bell}</p>
+            {session.note && <p className="mt-2 text-dim">{session.note}</p>}
+            {least !== most && (
+              <div className="mt-6">
+                <p className="mb-2 font-semibold">{session.id === 'timed3' ? 'Minutes' : 'Rounds'}</p>
+                <Choice<number> label="Rounds" value={rounds} options={(session.id === 'timed3' ? [20, 25, 30] : [least, most]).map((n) => ({ id: n, label: String(n) }))} onChange={setRounds} />
+              </div>
+            )}
+            <button type="button" onClick={() => go(0)} className="mt-6 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
+              Start
             </button>
-            <p className="mt-5 text-sm text-dim">{session.why}</p>
           </>
         ) : (
           <div className="text-center">
-            <p className="text-dim">
-              {clock(Math.max(0, length - elapsed))} left of {session.minutes} minutes
-            </p>
-            <p className="display mt-3 text-7xl tabular-nums">{clock(Math.max(0, block.secs - into))}</p>
-            <h2 className={`mt-2 text-xl font-semibold leading-tight ${resting ? 'text-dim' : 'text-white'}`}>{block.text}</h2>
-            {demo && (
-              <div className="mt-4">
-                {options.length > 1 ? (
-                  <div role="group" aria-label="Show a movement" className="mb-2 flex justify-center gap-2">
-                    {options.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        aria-pressed={m === demo}
-                        onClick={() => setShow(m)}
-                        className={`min-h-[44px] flex-1 rounded px-2 text-sm font-semibold leading-tight ${m === demo ? 'bg-amber text-carbon' : 'bg-raised hover:bg-rail'}`}
-                      >
-                        {m.replace('Kettlebell ', '')}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mb-1 text-sm text-dim">{resting ? 'Next: ' : ''}{demo}</p>
+            <p className="text-dim">{resting ? `Next: ${roundText.toLowerCase()}` : roundText}</p>
+            {block.secs > 0 && <p className="display mt-2 text-7xl tabular-nums">{clock(Math.max(0, block.secs - spent))}</p>}
+            <h2 className={`mt-2 text-2xl leading-tight ${resting ? 'text-dim' : ''}`}>
+              {resting ? block.text : block.flow || block.secs > 0 ? block.text : short(options[0].move)}
+            </h2>
+            {!resting && !block.flow && block.secs === 0 && <p className="mt-1 text-xl font-semibold text-amber">{block.text}</p>}
+            {resting && source && <p className="mt-1 font-semibold">{source.flow ? source.text : short(options[0]?.move ?? '')}</p>}
+            {options.length > 1 && (
+              <div role="group" aria-label="Show a movement" className="mt-3 flex flex-wrap justify-center gap-2">
+                {source?.flow && (
+                  <button type="button" aria-pressed={pick === ''} onClick={() => setShow('')} className={`min-h-[44px] rounded px-3 text-sm font-semibold ${pick === '' ? 'bg-amber text-carbon' : 'bg-raised hover:bg-rail'}`}>
+                    Whole flow
+                  </button>
                 )}
-                <MoveDemo name={demo} className="mx-auto w-full max-w-[340px]" />
+                {options.map((x) => (
+                  <button key={x.move} type="button" aria-pressed={x.move === pick} onClick={() => setShow(x.move)} className={`min-h-[44px] rounded px-3 text-sm font-semibold ${x.move === pick ? 'bg-amber text-carbon' : 'bg-raised hover:bg-rail'}`}>
+                    {short(x.move)} · {x.reps}
+                  </button>
+                ))}
               </div>
             )}
-            <div className="mt-4 h-1.5 rounded-full bg-rail">
-              <div className="h-1.5 rounded-full bg-amber" style={{ width: `${Math.min(100, (elapsed / length) * 100)}%` }} />
+            <div className="mx-auto mt-3 w-full max-w-[340px]">
+              {pick === '' ? <SessionFilm session={session} left={source?.side === 'left'} /> : <MoveDemo name={pick} left={source?.side === 'left'} />}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (pausedAt) {
-                  setStartedAt((x) => (x ?? Date.now()) + (Date.now() - pausedAt));
-                  setPausedAt(null);
-                  setNow(Date.now());
-                } else setPausedAt(Date.now());
-              }}
-              className="mt-6 min-h-[56px] w-full rounded bg-raised font-semibold hover:bg-rail"
-            >
-              {pausedAt ? 'Carry on' : 'Pause'}
-            </button>
+            {cue && !resting && <p className="text-dim">{cue}</p>}
+            <div className="mt-4 h-1.5 rounded-full bg-rail">
+              <div className="h-1.5 rounded-full bg-amber" style={{ width: `${((at?.i ?? 0) / blocks.length) * 100}%` }} />
+            </div>
+            <div className="mt-5 flex gap-3">
+              {block.secs > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pausedAt) {
+                      const gap = Date.now() - pausedAt;
+                      setAt((x) => x && { ...x, from: x.from + gap });
+                      setPausedAt(null);
+                      setNow(Date.now());
+                    } else setPausedAt(Date.now());
+                  }}
+                  className="min-h-[60px] flex-1 rounded bg-raised font-semibold hover:bg-rail"
+                >
+                  {pausedAt ? 'Carry on' : 'Pause'}
+                </button>
+              )}
+              {(resting || block.secs === 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPausedAt(null);
+                    go((at?.i ?? 0) + 1);
+                  }}
+                  className="min-h-[60px] flex-[2] rounded bg-amber text-lg font-bold text-carbon hover:bg-white"
+                >
+                  {resting ? 'Skip rest' : 'Done'}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1039,6 +1132,8 @@ function TodayTab({
   const [gym, setGym] = useState<'work' | 'home'>(day.gym);
   const [running, setRunning] = useState(false);
   const [kbRunning, setKbRunning] = useState(false);
+  const [kbPick, setKbPick] = useState<KbSession | null>(null);
+  const kb = kbPick ?? (day.kb != null ? kbSession(day.kb) : null);
   const kbDone = Boolean(workouts[day.iso]?.[KB_LOG]?.done);
 
   const log: SessionLog = (session && workouts[day.iso]?.[session]) || { done: false, sets: {} };
@@ -1078,8 +1173,8 @@ function TodayTab({
       {day.kb != null && times.kb && (
         <section className="card flex items-center justify-between gap-4 p-5">
           <div>
-            <p className="text-dim">Kettlebells at {times.kb} · {kbSession(day.kb).minutes} minutes</p>
-            <p className="text-xl font-semibold">{kbSession(day.kb).name}</p>
+            <p className="text-dim">Kettlebells at {times.kb} · {kb?.minutes} minutes</p>
+            <p className="text-xl font-semibold">{kb?.name}</p>
           </div>
           {kbDone ? (
             <p className="flex items-center gap-2 font-semibold text-amber">
@@ -1167,7 +1262,7 @@ function TodayTab({
                 {step.kind === 'kb' && step.moves && (
                   <>
                     <div className="mt-3">
-                      <KbMoves moves={step.moves} />
+                      {kb && <KbMoves session={kb} />}
                     </div>
                     {!kbDone && (
                       <button type="button" onClick={() => setKbRunning(true)} className="mt-3 min-h-[52px] w-full rounded bg-amber font-bold text-carbon hover:bg-white">
@@ -1283,6 +1378,17 @@ function TodayTab({
             </>
           )}
         </More>
+        {day.kb != null && !kbDone && (
+          <More title="Change the kettlebell session">
+            <KbLibrary
+              now={kb?.id}
+              onPick={(x) => {
+                setKbPick(x);
+                setKbRunning(true);
+              }}
+            />
+          </More>
+        )}
         <More title="Supplements (optional)">
           <ul className="space-y-4">
             {SUPPLEMENTS.map((s) => (
@@ -1298,9 +1404,10 @@ function TodayTab({
         </More>
       </div>
 
-      {kbRunning && day.kb != null && (
+      {kbRunning && kb && (
         <KbRunner
-          session={kbSession(day.kb)}
+          session={kb}
+          early={day.week <= 4}
           done={kbDone}
           onDone={() => onLog(day.iso, KB_LOG, { done: true, sets: {} })}
           onClose={() => {
@@ -1434,7 +1541,7 @@ function GalleyLogger({
 /* ------------------------------------------------------------------ */
 
 function PlanTab({
-  profile, patch, schedule, today, done, onOpen, onBooklet
+  profile, patch, schedule, today, done, onOpen, onBooklet, onKb
 }: {
   profile: UserProfile;
   patch: Patch;
@@ -1443,7 +1550,9 @@ function PlanTab({
   done: Set<string>;
   onOpen: (iso: string) => void;
   onBooklet: () => void;
+  onKb: () => void;
 }) {
+  const [kb, setKb] = useState<KbSession | null>(null);
   const weeks = Array.from({ length: 10 }, (_, w) => schedule.slice(w * 7, w * 7 + 7));
   const sessions = schedule.filter((d) => d.session).length;
   const home = isHome(profile);
@@ -1514,6 +1623,11 @@ function PlanTab({
       <Button kind="main" icon="print" onClick={onBooklet}>
         See and print my logbook
       </Button>
+      <More title="Kettlebell routines">
+        <p className="mb-4 text-dim">Watch any routine from start to finish, or do it now.</p>
+        <KbLibrary onPick={setKb} />
+      </More>
+      {kb && <KbRunner session={kb} early done={false} onDone={onKb} onClose={() => setKb(null)} />}
       <More title={home ? 'Change my training days' : 'Change my rota'}>
         {home ? <HomeWeekFields profile={profile} patch={patch} /> : <RotaFields profile={profile} patch={patch} />}
       </More>
@@ -1823,10 +1937,12 @@ function BookletTab({ book, setVolume, setDated, onBack }: { book: BookletProps;
     return () => observer.disconnect();
   }, []);
 
-  const count = mode === 'read' ? PAGES_PER_VOLUME : SIDES.length;
+  const pages = pagesIn(book.schedule);
+  const sides = sidesOf(book.schedule);
+  const count = mode === 'read' ? pages : sides.length;
   const pageMm = mode === 'read' ? 148.5 : 297;
   const scale = Math.min(width, mode === 'read' ? 620 : 1100) / (pageMm * PX_PER_MM);
-  const side = SIDES[Math.min(index, SIDES.length - 1)];
+  const side = sides[Math.min(index, sides.length - 1)];
   const go = (i: number) => setIndex(Math.min(count - 1, Math.max(0, i)));
 
   const print = () => {
@@ -1872,7 +1988,7 @@ function BookletTab({ book, setVolume, setDated, onBack }: { book: BookletProps;
           <ul className="list-disc space-y-2 pl-5 text-dim">
             <li>A4 landscape, double-sided, flip on short edge</li>
             <li>Scale 100%, margins none, background graphics on</li>
-            <li>11 sheets: fold in half and staple on the fold</li>
+            <li>{pages / 4} sheets: fold in half and staple on the fold</li>
           </ul>
           <p className="mt-4 text-sm text-dim">Print from Chrome or Edge on a computer. For a print shop, choose Save as PDF.</p>
         </More>
@@ -1895,8 +2011,8 @@ function BookletTab({ book, setVolume, setDated, onBack }: { book: BookletProps;
           <Button icon="left" label="Previous" onClick={() => go(index - 1)} />
           <p className="flex-1 text-center text-sm">
             {mode === 'read'
-              ? `Page ${index + 1} of ${PAGES_PER_VOLUME}`
-              : `Sheet ${side.sheet} of 11, ${side.side}: pages ${side.left} and ${side.right}`}
+              ? `Page ${index + 1} of ${pages}`
+              : `Sheet ${side.sheet} of ${pages / 4}, ${side.side}: pages ${side.left} and ${side.right}`}
           </p>
           <Button icon="right" label="Next" onClick={() => go(index + 1)} />
         </div>
@@ -2103,6 +2219,7 @@ export default function App() {
               today={today}
               done={done}
               onBooklet={() => show('booklet')}
+              onKb={() => setWorkouts((prev) => ({ ...prev, [today]: { ...prev[today], [KB_LOG]: { done: true, sets: {} } } }))}
               onOpen={(iso) => {
                 show('today');
                 setPickedDay(iso);

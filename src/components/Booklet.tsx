@@ -5,7 +5,8 @@ import heroTall from '../assets/hero-tall.jpg';
 import prepPhoto from '../assets/prep.jpg';
 import { Wordmark } from './Logo';
 import { FormFigure } from './Art';
-import { kbSession } from '../data/equipmentMap';
+import { KB_SESSIONS, kbById, kbSession } from '../data/kettlebells';
+import type { KbSession } from '../data/kettlebells';
 import type { EquipmentItem } from '../data/equipmentMap';
 import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from '../data/menus';
 import type { Aisle } from '../data/menus';
@@ -36,8 +37,13 @@ const GOAL_TEXT: Record<UserProfile['goal'], string> = {
   lean_bulk: 'Build muscle'
 };
 
-export const PAGES_PER_VOLUME = 44;
-export const SIDES: SheetSide[] = impose(PAGES_PER_VOLUME);
+/** Plans with kettlebell sessions get four extra pages, one per routine. */
+const hasKb = (schedule: DayPlan[]): boolean => schedule.some((d) => d.kb != null);
+export const pagesIn = (schedule: DayPlan[]): number => (hasKb(schedule) ? 48 : 44);
+export const sidesOf = (schedule: DayPlan[]): SheetSide[] => impose(pagesIn(schedule));
+/** The routines each volume uses, in page order from page 43. */
+const KB_PAGES: Record<Volume, string[]> = { 1: ['foundation', 'a', 'b', 'c'], 2: ['flow1', 'flow2', 'flow3', 'tips'] };
+const kbPage = (id: string, v: Volume): number => 43 + KB_PAGES[v].indexOf(id);
 
 const weeksFor = (v: Volume): number[] => (v === 1 ? [1, 2, 3, 4, 5] : [6, 7, 8, 9, 10]);
 
@@ -324,7 +330,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
 
       {day.kb != null && t.kb && (
         <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
-          <strong>{t.kb} kettlebells, {kbSession(day.kb).minutes} min</strong>: {kbSession(day.kb).short}.{' '}
+          <strong>{t.kb} kettlebells</strong>: {kbSession(day.kb).short}. {kbSession(day.kb).minutes} min. <strong>See page {kbPage(kbSession(day.kb).id, day.week <= 5 ? 1 : 2)}.</strong> Bell ______ kg. Rounds ____{' '}
           <span className="tick" style={{ width: '2.4mm', height: '2.4mm', verticalAlign: '-0.3mm' }} />
         </p>
       )}
@@ -443,7 +449,136 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
   );
 }
 
-function ScorecardPage({ volume }: { volume: Volume }) {
+/** One kettlebell routine: how to run it, and each move with a picture. */
+function KbPage({ session, n }: { session: KbSession; n: number }) {
+  return (
+    <Page n={n} label="Kettlebell routines">
+      <div className="dayhead">
+        <div className="what">
+          <h2 style={{ fontSize: '16pt' }}>{session.name}</h2>
+          <p style={{ marginTop: '0.8mm' }}>
+            {session.focus}. {session.minutes} minutes.
+          </p>
+        </div>
+      </div>
+      <div>
+        <h3>How it works</h3>
+        {session.how.map((x, i) => (
+          <p key={x} style={{ marginTop: '0.8mm' }}>
+            <strong>{i + 1}.</strong> {x}
+          </p>
+        ))}
+        <p style={{ marginTop: '0.8mm' }}>
+          <strong>Warm up for 5 minutes:</strong> {session.warmup.join(', ').toLowerCase()}.
+        </p>
+      </div>
+      <table>
+        <colgroup>
+          <col style={{ width: '21mm' }} />
+          <col />
+          <col style={{ width: '19mm' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th colSpan={2}>{session.flow ? 'Order, without putting the bell down' : 'Exercise'}</th>
+            <th>Reps</th>
+          </tr>
+        </thead>
+        <tbody>
+          {session.items.map((x, i) => (
+            <tr key={x.move} style={{ height: session.items.length > 5 ? '16mm' : '18mm' }}>
+              <td style={{ padding: '0.5mm' }}>
+                <FormFigure movement={x.move} className="pw20" />
+              </td>
+              <td>
+                <strong style={{ fontSize: '9pt' }}>
+                  {i + 1}. {x.move.replace('Kettlebell ', '')}
+                </strong>
+                <br />
+                {x.cue}
+                {x.or ? ` Easier: ${x.or.replace('Kettlebell ', '').toLowerCase()}.` : ''}
+              </td>
+              <td>
+                <strong>{session.group === 'Foundation' ? `3 × ${x.reps}` : x.reps}</strong>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="box">
+        <p>
+          <strong>Your bell:</strong> {session.bell}
+          {session.note ? ` ${session.note}` : ''}
+        </p>
+      </div>
+      <div className="ruled">Notes</div>
+      <div style={{ height: '1mm' }} />
+    </Page>
+  );
+}
+
+const WARMUPS: [string, string][] = [
+  ['Bodyweight Squat', 'Arms out in front. Sit between your heels and stand tall.'],
+  ['Hip Hinge', 'Arms crossed. Push your hips back with a flat back.'],
+  ['Hip Circles', 'Hands on hips. Slow, wide circles both ways.'],
+  ['Arm Swings', 'Across your chest, then open wide.'],
+  ['Upper-Back Rotation', 'Arms crossed. Turn from your ribs, hips still.'],
+  ['Inchworm', 'Fold down, walk your hands out to a push-up, walk back.']
+];
+
+function KbTipsPage({ n }: { n: number }) {
+  return (
+    <Page n={n} label="Kettlebell routines">
+      <div className="dayhead">
+        <div className="what">
+          <h2 style={{ fontSize: '16pt' }}>Warm-ups and tips</h2>
+          <p style={{ marginTop: '0.8mm' }}>5 minutes before every kettlebell session.</p>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2mm 4mm' }}>
+        {WARMUPS.map(([name, text]) => (
+          <div key={name} style={{ display: 'flex', gap: '2mm', alignItems: 'center' }}>
+            <FormFigure movement={name} className="pw20" />
+            <p style={{ flex: 1 }}>
+              <strong>{name}</strong>
+              <br />
+              {text}
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="box">
+        <h3>Choosing your weight</h3>
+        <p style={{ marginTop: '1mm' }}>
+          Pick the bell for the hardest move in the flow, usually the press or the snatch, even if the swings and squats feel light. You should be able to press it 8 to 10 times.
+        </p>
+      </div>
+      <div className="box">
+        <h3>Getting stronger</h3>
+        <p style={{ marginTop: '1mm' }}>
+          Reach the top of the rep range on every set with crisp form. Then add a round, or go up a bell. Change one thing at a time.
+        </p>
+      </div>
+      <div className="box">
+        <h3>Grip</h3>
+        <p style={{ marginTop: '1mm' }}>Dry your hands or use chalk between rounds. Put the bell down before your grip goes, not after.</p>
+      </div>
+      <div className="box">
+        <h3>Stop if</h3>
+        <p style={{ marginTop: '1mm' }}>
+          Your back rounds, you cannot lock your arm out, or anything hurts. Keep people and pets clear, and never swing or snatch over someone.
+        </p>
+      </div>
+      <p>
+        <strong>All the routines:</strong> {KB_SESSIONS.filter((x) => x.group !== 'Timed').map((x) => x.name).join('; ')}. Every move has a video in the Away Gains app.
+      </p>
+      <div className="ruled">Bells I have used, and for what</div>
+      <div style={{ height: '1mm' }} />
+    </Page>
+  );
+}
+
+function ScorecardPage({ volume, n }: { volume: Volume; n: number }) {
   const weeks = weeksFor(volume);
   const rows = ['Bodyweight (kg)', 'Waist at navel (cm)', 'Chest (cm)', 'Hips (cm)', 'Upper arm (cm)', 'Thigh (cm)', 'Average sleep (hours)', 'Sessions completed'];
   const lifts = ['Main leg lift', 'Hip thrust or hinge', 'Chest press', 'Row', 'Pulldown or pull-up', 'Shoulder press'];
@@ -476,7 +611,7 @@ function ScorecardPage({ volume }: { volume: Volume }) {
     </div>
   );
   return (
-    <Page n={43} label="Progress scorecard">
+    <Page n={n} label="Progress scorecard">
       <h2>Progress scorecard</h2>
       {grid('Body', rows)}
       {grid('Best set of the week, kg × reps', lifts)}
@@ -528,14 +663,19 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
 }
 
 /**
- * The 44 pages of one volume: cover, targets, five weeks of (1 plan page + 7 day pages),
- * scorecard, back cover. That is 11 double-sided A4 sheets.
+ * The pages of one volume: cover, targets, five weeks of (1 plan page + 7 day pages), four kettlebell
+ * pages if the plan has kettlebell sessions, scorecard, back cover. That is 11 or 12 double-sided A4 sheets.
  */
 export function BookletPage({ n, ...props }: BookletProps & { n: number }) {
   if (n === 1) return <Cover {...props} />;
   if (n === 2) return <TargetsPage {...props} />;
-  if (n === 43) return <ScorecardPage volume={props.volume} />;
-  if (n === 44) return <BackCover {...props} />;
+  const last = pagesIn(props.schedule);
+  if (n === last - 1) return <ScorecardPage volume={props.volume} n={n} />;
+  if (n === last) return <BackCover {...props} />;
+  if (n > 42) {
+    const id = KB_PAGES[props.volume][n - 43];
+    return id === 'tips' ? <KbTipsPage n={n} /> : <KbPage session={kbById(id)} n={n} />;
+  }
 
   const index = n - 3;
   const week = weeksFor(props.volume)[Math.floor(index / 8)];
@@ -561,7 +701,7 @@ export function BookletSheet({ side, preview = false, ...props }: BookletProps &
 export function PrintableBooklet(props: BookletProps) {
   return (
     <div className="print-only">
-      {SIDES.map((side) => (
+      {sidesOf(props.schedule).map((side) => (
         <BookletSheet key={`${side.sheet}-${side.side}`} side={side} {...props} />
       ))}
     </div>

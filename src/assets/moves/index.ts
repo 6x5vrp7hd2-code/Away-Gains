@@ -1,5 +1,7 @@
 /** Stills from the 3D demos, one per exercise. Made from lib/moves.ts. */
+import marm_swings from './arm-swings.jpg';
 import marnold_press from './arnold-press.jpg';
+import maround_the_body_pass from './around-the-body-pass.jpg';
 import mback_extension from './back-extension.jpg';
 import mband_curl from './band-curl.jpg';
 import mband_front_raise from './band-front-raise.jpg';
@@ -21,6 +23,7 @@ import mbench_dips from './bench-dips.jpg';
 import mbird_dog from './bird-dog.jpg';
 import mbodyweight_reverse_lunge from './bodyweight-reverse-lunge.jpg';
 import mbodyweight_split_squat from './bodyweight-split-squat.jpg';
+import mbodyweight_squat from './bodyweight-squat.jpg';
 import mbulgarian_split_squat from './bulgarian-split-squat.jpg';
 import mcable_chest_fly from './cable-chest-fly.jpg';
 import mcable_crunch from './cable-crunch.jpg';
@@ -37,6 +40,7 @@ import mclose_grip_bench_press from './close-grip-bench-press.jpg';
 import mclose_grip_lat_pulldown from './close-grip-lat-pulldown.jpg';
 import mconcentration_curl from './concentration-curl.jpg';
 import mcrunch from './crunch.jpg';
+import mdead_bug_pullover from './dead-bug-pullover.jpg';
 import mdiamond_push_up from './diamond-push-up.jpg';
 import mdumbbell_bench_press from './dumbbell-bench-press.jpg';
 import mdumbbell_bent_over_row from './dumbbell-bent-over-row.jpg';
@@ -64,27 +68,44 @@ import mhack_squat_or_45_leg_press from './hack-squat-or-45-leg-press.jpg';
 import mhanging_knee_raise from './hanging-knee-raise.jpg';
 import mheel_elevated_dumbbell_goblet_squat from './heel-elevated-dumbbell-goblet-squat.jpg';
 import mhigh_to_low_cable_fly from './high-to-low-cable-fly.jpg';
+import mhip_circles from './hip-circles.jpg';
+import mhip_hinge from './hip-hinge.jpg';
+import minchworm from './inchworm.jpg';
 import mincline_dumbbell_curl from './incline-dumbbell-curl.jpg';
 import mincline_dumbbell_press from './incline-dumbbell-press.jpg';
 import mincline_smith_machine_press from './incline-smith-machine-press.jpg';
 import mkettlebell_bent_over_row from './kettlebell-bent-over-row.jpg';
 import mkettlebell_bulgarian_split_squat from './kettlebell-bulgarian-split-squat.jpg';
 import mkettlebell_clean from './kettlebell-clean.jpg';
+import mkettlebell_clean_and_push_press from './kettlebell-clean-and-push-press.jpg';
+import mkettlebell_clean_to_front_squat from './kettlebell-clean-to-front-squat.jpg';
+import mkettlebell_clean_to_thruster from './kettlebell-clean-to-thruster.jpg';
 import mkettlebell_curl from './kettlebell-curl.jpg';
+import mkettlebell_deadlift from './kettlebell-deadlift.jpg';
+import mkettlebell_deadlift_to_high_pull from './kettlebell-deadlift-to-high-pull.jpg';
 import mkettlebell_farmer_s_carry from './kettlebell-farmer-s-carry.jpg';
 import mkettlebell_floor_press from './kettlebell-floor-press.jpg';
 import mkettlebell_front_raise from './kettlebell-front-raise.jpg';
 import mkettlebell_front_squat from './kettlebell-front-squat.jpg';
 import mkettlebell_goblet_squat from './kettlebell-goblet-squat.jpg';
+import mkettlebell_gorilla_row from './kettlebell-gorilla-row.jpg';
+import mkettlebell_halo from './kettlebell-halo.jpg';
 import mkettlebell_hammer_curl from './kettlebell-hammer-curl.jpg';
+import mkettlebell_overhead_reverse_lunge from './kettlebell-overhead-reverse-lunge.jpg';
 import mkettlebell_overhead_triceps_extension from './kettlebell-overhead-triceps-extension.jpg';
+import mkettlebell_push_up from './kettlebell-push-up.jpg';
+import mkettlebell_racked_reverse_lunge from './kettlebell-racked-reverse-lunge.jpg';
 import mkettlebell_reverse_lunge from './kettlebell-reverse-lunge.jpg';
 import mkettlebell_romanian_deadlift from './kettlebell-romanian-deadlift.jpg';
 import mkettlebell_russian_twist from './kettlebell-russian-twist.jpg';
 import mkettlebell_shoulder_press from './kettlebell-shoulder-press.jpg';
+import mkettlebell_single_leg_romanian_deadlift from './kettlebell-single-leg-romanian-deadlift.jpg';
 import mkettlebell_snatch from './kettlebell-snatch.jpg';
+import mkettlebell_split_squat from './kettlebell-split-squat.jpg';
 import mkettlebell_strict_press from './kettlebell-strict-press.jpg';
+import mkettlebell_suitcase_carry from './kettlebell-suitcase-carry.jpg';
 import mkettlebell_sumo_deadlift from './kettlebell-sumo-deadlift.jpg';
+import mkettlebell_windmill from './kettlebell-windmill.jpg';
 import mlat_pulldown from './lat-pulldown.jpg';
 import mleg_extension_machine from './leg-extension-machine.jpg';
 import mmachine_chest_press from './machine-chest-press.jpg';
@@ -113,6 +134,7 @@ import msingle_arm_dumbbell_row from './single-arm-dumbbell-row.jpg';
 import msingle_arm_kettlebell_row from './single-arm-kettlebell-row.jpg';
 import msingle_arm_kettlebell_swing from './single-arm-kettlebell-swing.jpg';
 import msliding_floor_hamstring_curl from './sliding-floor-hamstring-curl.jpg';
+import mstaggered_stance_row from './staggered-stance-row.jpg';
 import mstanding_calf_raise from './standing-calf-raise.jpg';
 import mstanding_dumbbell_curl from './standing-dumbbell-curl.jpg';
 import mstraight_arm_cable_pulldown from './straight-arm-cable-pulldown.jpg';
@@ -120,10 +142,13 @@ import msuperman_hold from './superman-hold.jpg';
 import mtriceps_dips from './triceps-dips.jpg';
 import mturkish_get_up from './turkish-get-up.jpg';
 import mtwo_hand_kettlebell_swing from './two-hand-kettlebell-swing.jpg';
+import mupper_back_rotation from './upper-back-rotation.jpg';
 import mwide_push_up from './wide-push-up.jpg';
 
 export const STILLS: Record<string, string> = {
+  'arm-swings': marm_swings,
   'arnold-press': marnold_press,
+  'around-the-body-pass': maround_the_body_pass,
   'back-extension': mback_extension,
   'band-curl': mband_curl,
   'band-front-raise': mband_front_raise,
@@ -145,6 +170,7 @@ export const STILLS: Record<string, string> = {
   'bird-dog': mbird_dog,
   'bodyweight-reverse-lunge': mbodyweight_reverse_lunge,
   'bodyweight-split-squat': mbodyweight_split_squat,
+  'bodyweight-squat': mbodyweight_squat,
   'bulgarian-split-squat': mbulgarian_split_squat,
   'cable-chest-fly': mcable_chest_fly,
   'cable-crunch': mcable_crunch,
@@ -161,6 +187,7 @@ export const STILLS: Record<string, string> = {
   'close-grip-lat-pulldown': mclose_grip_lat_pulldown,
   'concentration-curl': mconcentration_curl,
   'crunch': mcrunch,
+  'dead-bug-pullover': mdead_bug_pullover,
   'diamond-push-up': mdiamond_push_up,
   'dumbbell-bench-press': mdumbbell_bench_press,
   'dumbbell-bent-over-row': mdumbbell_bent_over_row,
@@ -188,27 +215,44 @@ export const STILLS: Record<string, string> = {
   'hanging-knee-raise': mhanging_knee_raise,
   'heel-elevated-dumbbell-goblet-squat': mheel_elevated_dumbbell_goblet_squat,
   'high-to-low-cable-fly': mhigh_to_low_cable_fly,
+  'hip-circles': mhip_circles,
+  'hip-hinge': mhip_hinge,
+  'inchworm': minchworm,
   'incline-dumbbell-curl': mincline_dumbbell_curl,
   'incline-dumbbell-press': mincline_dumbbell_press,
   'incline-smith-machine-press': mincline_smith_machine_press,
   'kettlebell-bent-over-row': mkettlebell_bent_over_row,
   'kettlebell-bulgarian-split-squat': mkettlebell_bulgarian_split_squat,
   'kettlebell-clean': mkettlebell_clean,
+  'kettlebell-clean-and-push-press': mkettlebell_clean_and_push_press,
+  'kettlebell-clean-to-front-squat': mkettlebell_clean_to_front_squat,
+  'kettlebell-clean-to-thruster': mkettlebell_clean_to_thruster,
   'kettlebell-curl': mkettlebell_curl,
+  'kettlebell-deadlift': mkettlebell_deadlift,
+  'kettlebell-deadlift-to-high-pull': mkettlebell_deadlift_to_high_pull,
   'kettlebell-farmer-s-carry': mkettlebell_farmer_s_carry,
   'kettlebell-floor-press': mkettlebell_floor_press,
   'kettlebell-front-raise': mkettlebell_front_raise,
   'kettlebell-front-squat': mkettlebell_front_squat,
   'kettlebell-goblet-squat': mkettlebell_goblet_squat,
+  'kettlebell-gorilla-row': mkettlebell_gorilla_row,
+  'kettlebell-halo': mkettlebell_halo,
   'kettlebell-hammer-curl': mkettlebell_hammer_curl,
+  'kettlebell-overhead-reverse-lunge': mkettlebell_overhead_reverse_lunge,
   'kettlebell-overhead-triceps-extension': mkettlebell_overhead_triceps_extension,
+  'kettlebell-push-up': mkettlebell_push_up,
+  'kettlebell-racked-reverse-lunge': mkettlebell_racked_reverse_lunge,
   'kettlebell-reverse-lunge': mkettlebell_reverse_lunge,
   'kettlebell-romanian-deadlift': mkettlebell_romanian_deadlift,
   'kettlebell-russian-twist': mkettlebell_russian_twist,
   'kettlebell-shoulder-press': mkettlebell_shoulder_press,
+  'kettlebell-single-leg-romanian-deadlift': mkettlebell_single_leg_romanian_deadlift,
   'kettlebell-snatch': mkettlebell_snatch,
+  'kettlebell-split-squat': mkettlebell_split_squat,
   'kettlebell-strict-press': mkettlebell_strict_press,
+  'kettlebell-suitcase-carry': mkettlebell_suitcase_carry,
   'kettlebell-sumo-deadlift': mkettlebell_sumo_deadlift,
+  'kettlebell-windmill': mkettlebell_windmill,
   'lat-pulldown': mlat_pulldown,
   'leg-extension-machine': mleg_extension_machine,
   'machine-chest-press': mmachine_chest_press,
@@ -237,6 +281,7 @@ export const STILLS: Record<string, string> = {
   'single-arm-kettlebell-row': msingle_arm_kettlebell_row,
   'single-arm-kettlebell-swing': msingle_arm_kettlebell_swing,
   'sliding-floor-hamstring-curl': msliding_floor_hamstring_curl,
+  'staggered-stance-row': mstaggered_stance_row,
   'standing-calf-raise': mstanding_calf_raise,
   'standing-dumbbell-curl': mstanding_dumbbell_curl,
   'straight-arm-cable-pulldown': mstraight_arm_cable_pulldown,
@@ -244,5 +289,6 @@ export const STILLS: Record<string, string> = {
   'triceps-dips': mtriceps_dips,
   'turkish-get-up': mturkish_get_up,
   'two-hand-kettlebell-swing': mtwo_hand_kettlebell_swing,
+  'upper-back-rotation': mupper_back_rotation,
   'wide-push-up': mwide_push_up
 };

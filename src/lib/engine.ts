@@ -1,6 +1,6 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
 import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
-import { kbSession } from '../data/equipmentMap';
+import { kbSession } from '../data/kettlebells';
 import { FOODS, MENUS } from '../data/menus';
 import type { Aisle, FoodId, MealSlot, MenuId, Scale } from '../data/menus';
 
@@ -712,13 +712,11 @@ export function dailyPlan(
     out.push({
       time: clock(m.kb),
       at: rel(m.kb),
-      title: `Kettlebells: ${session.name.toLowerCase()}`,
+      title: 'Kettlebells',
       kind: 'kb',
-      moves: session.moves,
+      moves: session.items.map((x) => x.move),
       lines: [
-        `${session.minutes} minutes. Warm up for a few minutes first.`,
-        ...session.how,
-        session.bell,
+        `${session.name}. ${session.minutes} minutes, ${session.group === 'Timed' ? 'after' : 'including'} a 5-minute warm-up.`,
         home ? 'Drink water before and after.' : 'Drink water first; eat breakfast after.'
       ]
     });

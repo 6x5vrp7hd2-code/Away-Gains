@@ -37,11 +37,12 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 | `src/assets/` | Photos, dumbbell renders and a still from every 3D demo (`moves/`) |
 | `src/lib/engine.ts` | Calorie formula, 70-day schedule, portion sizes, storage, backup, page imposition |
 | `src/data/equipmentMap.ts` | Workouts by equipment, and the mess-hall food list |
+| `src/data/kettlebells.ts` | Every kettlebell session: warm-up, moves, reps, rests and rounds |
 | `src/data/menus.ts` | Food values, menus A, B, C and leave, supplements |
 | `src/components/Photos.tsx` | Before and after photos, shrunk and kept on the device |
 | `src/components/Logo.tsx` | Logo used in the app and booklet |
 | `src/components/Art.tsx` | All other SVG artwork |
-| `src/components/Booklet.tsx` | The 44 A5 pages in each volume |
+| `src/components/Booklet.tsx` | The A5 pages in each volume: 44, or 48 when the plan has kettlebell sessions |
 
 ## Calorie formula
 
@@ -52,7 +53,16 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 
 ## Kettlebell sessions
 
-Four routines in turn, in `src/data/equipmentMap.ts`:
+All in `src/data/kettlebells.ts`. The 20 scheduled sessions follow the owner's kettlebell guide:
+
+- Weeks 1 and 2: Foundation, twice a week.
+- Weeks 3 to 5: circuits A and B, C and A, B and C.
+- Weeks 6 to 10: flows 1, 2 and 3 in turn.
+
+That guide is marked as AI-generated, so have a qualified trainer check it before selling. Where it gives two swing heights
+(shoulder and chest) the app says chest to shoulder height.
+
+Four timed sessions can also be picked in the app:
 
 - Swings and deadlifts: two of the three 10-minute rounds in PubMed 24345977.
 - Swings and get-ups: 100 one-arm swings and 10 get-ups on the clock, a standard coaching routine.
@@ -66,7 +76,7 @@ The lettering is based on Montserrat, an open-licence font, saved as outlines.
 
 ## Printing
 
-Each volume is 44 A5 pages on 11 double-sided A4 sheets. Print landscape at 100%, margins none, background graphics on,
+Each volume is 48 A5 pages on 12 double-sided A4 sheets, or 44 on 11 for plans without kettlebells. Print landscape at 100%, margins none, background graphics on,
 double-sided with flip on short edge. Fold the stack and staple the spine.
 
 ## Note

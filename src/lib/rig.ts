@@ -67,6 +67,15 @@ export interface Pose {
   c?: string;
 }
 
+/** The same pose on the other side. */
+export const mirror = (q: Pose): Pose => {
+  const z = (v?: V3): V3 | undefined => v && [v[0], v[1], -v[2]];
+  const n = (v?: number) => (v === undefined ? undefined : -v);
+  const m: Pose = { ...q, p: [q.p[0], q.p[1], -q.p[2]], side: n(q.side), ps: n(q.ps), yaw: n(q.yaw), tw: n(q.tw), bd: z(q.bd), hR: q.hL, hL: q.hR, fR: q.fL, fL: q.fR, eR: q.eL, eL: q.eR, kR: q.kL, kL: q.kR };
+  (Object.keys(m) as (keyof Pose)[]).forEach((k) => m[k] === undefined && delete m[k]);
+  return m;
+};
+
 export interface Body {
   pelvis: V3; waist: V3; neck: V3; head: V3;
   up: V3; fwd: V3; right: V3;

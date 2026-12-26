@@ -29,7 +29,7 @@ export type Held =
   /** Barbell or dumbbell across the hips. */
   | { t: 'hips'; bar: boolean };
 
-export interface Setting { rods?: Rod[]; boxes?: Box[]; discs?: Disc[] }
+export interface Setting { rods?: Rod[]; boxes?: Box[]; discs?: Disc[]; bells?: Bell[] }
 
 const rod = (a: V3, b: V3, r: number, tone: Tone = 0): Rod => ({ a, b, r, tone });
 const box = (c: V3, h: V3, rot = 0, tone: Tone = 3): Box => ({ c, h, rot, tone });
@@ -54,7 +54,7 @@ export const pullBar = (y: number): Setting => ({ rods: [rod([0, y, -0.62], [0, 
 export const dipBars = (y: number, z = 0.27): Setting => ({ rods: [rod([-0.24, y, z], [0.24, y, z], 0.018, 1), rod([-0.24, y, -z], [0.24, y, -z], 0.018, 1), rod([0.24, 0, z], [0.24, y, z], 0.02), rod([0.24, 0, -z], [0.24, y, -z], 0.02), rod([-0.24, 0, z], [-0.24, y, z], 0.02), rod([-0.24, 0, -z], [-0.24, y, -z], 0.02)] });
 
 export function gearFor(held: Held[], set: Setting | undefined, o: Body): Gear {
-  const g: Gear = { rods: [...(set?.rods ?? [])], boxes: [...(set?.boxes ?? [])], discs: [...(set?.discs ?? [])], bells: [] };
+  const g: Gear = { rods: [...(set?.rods ?? [])], boxes: [...(set?.boxes ?? [])], discs: [...(set?.discs ?? [])], bells: [...(set?.bells ?? [])] };
   const [R, L] = o.grip;
   const mid = mix(R, L, 0.5);
   const fore = [0, 1].map((i) => norm(sub(o.grip[i], o.el[i])));

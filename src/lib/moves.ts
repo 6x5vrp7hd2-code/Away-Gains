@@ -6,13 +6,15 @@
  */
 import { bench, dipBars, join, post, pullBar, seat, step } from './gear';
 import type { Held, Setting } from './gear';
-import { shapes, solve } from './rig';
+import { mirror, shapes, solve } from './rig';
 import type { Body, Cone, Foot, Hand, Muscle, Pose, V3 } from './rig';
 import { gearFor } from './gear';
 import type { Gear } from './gear';
 
+export type Shot = Pose & { held?: Held[] };
 export interface Move {
-  poses: Pose[];
+  /** A pose may bring its own kit, for a bell that changes hands. */
+  poses: Shot[];
   /** Muscles lit in amber. */
   m: Muscle[];
   held?: Held[];
@@ -54,11 +56,11 @@ const hinge = (h: Hand, m: Muscle[], held: Held[], o: { f?: Foot; deep?: number 
   ]
 });
 
-const lunge = (hand: Pose, held: Held[], m: Muscle[] = ['quads', 'glutes']): Move => ({
+const lunge = (hand: Pose, held: Held[], m: Muscle[] = ['quads', 'glutes'], z = 0.11): Move => ({
   m, held, still: 1, cam: 40,
   poses: [
-    { ...hand, p: [0, 0, 0], l: 2, fR: ft(0, 0.11, 4), fL: ft(0, 0.11, 4), ms: 1100, hold: 250, c: 'Drive through the front heel to stand' },
-    { ...hand, p: [-0.26, 0.61, 0], l: 6, fR: ft(0, 0.11, 4), fL: flip(ft(-0.86, 0.11, 0), { heel: 58 }), kL: [0.8, -1, 0], ms: 1500, hold: 200, c: 'Step back and lower the back knee' }
+    { ...hand, p: [0, 0, 0], l: 2, fR: ft(0, z, 4), fL: ft(0, z, 4), ms: 1100, hold: 250, c: 'Drive through the front heel to stand' },
+    { ...hand, p: [-0.26, 0.61, 0], l: 6, fR: ft(0, z, 4), fL: flip(ft(-0.86, z, 0), { heel: 58 }), kL: [0.8, -1, 0], ms: 1500, hold: 200, c: 'Step back and lower the back knee' }
   ]
 });
 const split = (hand: Pose, held: Held[]): Move => ({
@@ -285,6 +287,72 @@ const getup: Pose[] = [
 ];
 /** The way down is the way up, backwards. */
 const back = (a: Pose, c: string): Pose => ({ ...a, c, ms: 1200, hold: 150 });
+
+/* ------------------------------------------------------------------ */
+/* Movements from the full-body kettlebell guide                       */
+/* ------------------------------------------------------------------ */
+
+const BELL_R: Held[] = [{ t: 'kb', at: 'R' }];
+const BELL_L: Held[] = [{ t: 'kb', at: 'L' }];
+const BELL_2: Held[] = [{ t: 'kb', at: 'mid' }];
+const DOWN: V3 = [0, -1, 0];
+/** Standing in the rack or locked out overhead, feet as for a swing, so one flows into the next. */
+const rackUp = (c: string, ms = 1000, hold = 200): Pose => tallPose({ ...rack, ...idle, l: 0, ms, hold, c });
+const lockUp = (c: string, ms = 1000, hold = 300): Pose => tallPose({ ...lock, ...idle, l: 0, ms, hold, c });
+const rackLow = (c: string): Pose => ({ p: [-0.18, 0.46, 0], l: 18, hd: -8, k: [0.9, 0, 0.36], f: wide, ...rack, hL: S(0.5, -0.2, 0.12), ms: 1400, hold: 200, c });
+const stepLow = (arm: Partial<Pose>, c: string): Pose => ({ p: [-0.26, 0.61, 0], l: 4, ...arm, hL: S(0.1, -0.5, 0.26), fR: ft(0, 0.2, 14), fL: flip(ft(-0.86, 0.2, 0), { heel: 58 }), kL: [0.8, -1, 0], ms: 1500, hold: 200, c });
+const rowBase: Pose = {
+  p: [-0.16, 0.8, 0], l: 56, hd: -10, fL: ft(0.2, 0.12, 4), fR: flip(ft(-0.42, 0.14, 6), { heel: 26 }), hL: W(0.17, 0.6, 0.13), eL: [-1, -0.4, 0.5], bd: DOWN
+};
+const row: Pose[] = [
+  { ...rowBase, hR: S(0.05, -0.6, 0.0), eR: [-0.8, 0.3, 0.2], ms: 1300, hold: 200, c: 'Same-side foot back, free forearm on your thigh' },
+  { ...rowBase, hR: S(-0.27, -0.25, 0.03), eR: [-0.6, 1, 0.15], ms: 850, hold: 350, c: 'Pull to your hip pocket, squeeze your shoulder blade' }
+];
+const oneLeg: Pose[] = [
+  { p: [0.0, 0.92, -0.03], l: 0, fL: ft(0, 0.06, 0), fR: { at: [-0.06, 0.16, 0.1], heel: 16, free: true, out: 0 }, hR: S(0.06, -0.6, 0), hL: S(0, -0.5, 0.34), bd: DOWN, ms: 1400, hold: 250, c: 'Stand on the opposite leg, bell in one hand' },
+  { p: [-0.15, 0.86, 0], l: 76, hd: -6, fL: ft(0, 0.06, 0), fR: { at: [-0.95, 0.67, 0.1], heel: 92, free: true, out: 0 }, kR: [0, -1, 0], hR: S(0.02, -0.6, -0.03), hL: S(-0.05, -0.32, 0.46), bd: DOWN, ms: 1900, hold: 250, c: 'Hinge, free leg straight behind, hips square' }
+];
+const pull: Pose[] = [
+  { p: [-0.26, 0.61, 0], l: 56, hd: -10, f: wide, k: [1, 0, 0.35], hR: W(0.08, 0.285, 0.02), eR: [0, 0, 1], hL: S(-0.12, -0.52, 0.24), bd: DOWN, ms: 1100, hold: 150, c: 'Bell on the floor, hips back, back flat' },
+  tallPose({ l: -3, hR: S(0.2, -0.06, 0.1), eR: [-1, 0.45, 0.5], hL: S(-0.1, -0.57, 0.14), bd: [0.9, -0.42, 0], ms: 620, hold: 200, c: 'Drive your hips up, elbow high and back' })
+];
+const turned = { fR: ft(0, 0.28, -45), fL: ft(0, 0.28, 45) };
+const windmill: Pose[] = [
+  { p: [0, 0, 0], l: 0, ...turned, k: [1, 0, 0], ...lock, hL: S(0, -0.58, 0.14), hd: -8, ms: 1700, hold: 250, c: 'Bell locked out, feet turned 45 degrees away from it' },
+  { p: [-0.07, 0.855, 0.12], l: 6, side: -68, ps: -28, tw: 14, ...turned, k: [1, 0, 0], hR: S(0, 0.625, 0.02), eR: [0, 0, 1], bd: [-0.6, -0.55, 0.55], hL: W(0.1, 0.36, 0.25), eL: [0, 0, 1], ms: 2300, hold: 350, c: 'Push your hip out, slide your hand down the front leg, eyes on the bell' }
+];
+const passAt = (hR: Hand, hL: Hand, held: Held[], c: string): Shot => ({ ...stand, f: ft(0, 0.15, 8), hR, hL, eR: [-0.5, -0.3, 1], eL: [-0.5, -0.3, 1], bd: DOWN, held, ms: 480, c });
+const PF = W(0.27, 0.87, 0.04);
+const PB = W(-0.23, 0.9, 0.05);
+const PS = W(0.02, 0.84, 0.43);
+const pass: Shot[] = [
+  passAt(PF, PF, BELL_L, 'Front: swap hands at waist height'),
+  passAt(PS, W(-0.05, 0.86, 0.38), BELL_R, 'Round the side, hips and stomach still'),
+  passAt(PB, PB, BELL_R, 'Behind your back: swap hands'),
+  passAt(W(-0.05, 0.86, 0.38), PS, BELL_L, 'Round the other side, stand tall')
+];
+const haloAt = (x: number, y: number, z: number, bd: V3, c: string): Pose => ({ ...stand, hR: B(x, y, z + 0.055), hL: B(x, y, 0.055 - z), e: x < 0 ? [0.7, 0.5, 1] : [0.2, -0.8, 0.9], bd, ms: 520, c });
+const HALO = {
+  front: haloAt(0.2, -0.1, 0, [0.15, 1, 0], 'Bell upside down at your chest, ribs down'),
+  l: haloAt(0.05, 0.17, -0.22, [0, 0.55, -0.83], 'Circle slowly past one ear'),
+  lb: haloAt(-0.12, 0.2, -0.16, [-0.5, -0.4, -0.76], 'Close round the back of your head'),
+  back: haloAt(-0.18, 0.18, 0, [-0.35, -0.94, 0], 'Close round the back of your head'),
+  rb: haloAt(-0.12, 0.2, 0.16, [-0.5, -0.4, 0.76], 'Round to the other ear'),
+  r: haloAt(0.05, 0.17, 0.22, [0, 0.55, 0.83], 'Back to your chest, stomach tight')
+};
+const dip: Pose = tallPose({ ...rack, ...idle, p: [-0.02, 0.82, 0], l: 0, k: [1, 0, 0.35], ms: 420, c: 'Small dip of the knees, chest tall' });
+const pushPress: Pose[] = [clean[0], clean[1], clean[2], dip, lockUp('Drive with your legs and punch the bell overhead', 420, 350), rackUp('Lower to the rack', 800, 150), clean[3]];
+const thruster: Pose[] = [clean[0], clean[1], clean[2], rackLow('Drop straight into a front squat'), lockUp('Stand up fast and use the drive to press', 800, 350), rackUp('Back to the rack', 800, 100), clean[3]];
+const cleanSquat: Pose[] = [clean[0], clean[1], clean[2], rackLow('Straight into a front squat, elbow in'), rackUp('Drive up tall', 900, 200), clean[3]];
+const KBPUSH: Setting = { bells: [{ g: [0.36, 0.263, 0.6], d: DOWN, n: [1, 0, 0] }] };
+const crossed: Partial<Pose> = { h: B(0.16, -0.16, -0.06), e: [0.3, -0.6, 1] };
+const onHips: Partial<Pose> = { h: S(0.04, -0.4, 0.06), e: [-0.6, 0, 1] };
+const mirrored = (m: Move): Move => ({
+  ...m,
+  held: m.held?.map((h) => (h.t === 'kb' ? { ...h, at: h.at === 'R' ? 'L' : h.at === 'L' ? 'R' : h.at } : h)),
+  poses: m.poses.map((q) => ({ ...mirror(q), ...(q.held ? { held: q.held === BELL_R ? BELL_L : q.held === BELL_L ? BELL_R : q.held } : {}) })),
+  cam: m.cam
+});
 
 /* ------------------------------------------------------------------ */
 /* The list                                                            */
@@ -747,6 +815,106 @@ export const MOVES: Record<string, Move> = {
     poses: walk()
   },
   "Dumbbell Farmer's Carry": { m: ['forearms', 'traps', 'abs'], held: db('n'), still: 0, cam: 38, poses: walk() },
+  'Kettlebell Deadlift': {
+    m: ['glutes', 'hams', 'lowback'], held: BELL_2, still: 0, cam: 34,
+    poses: [
+      { p: [-0.29, 0.62, 0], l: 57, hd: -10, h: W(0.05, 0.29, 0.035), e: [0, 0, 1], bd: DOWN, f: ft(0, 0.15, 8), k: [1, 0, 0.3], ms: 1700, hold: 200, c: 'Bell between your ankles, hips back, flat back' },
+      { p: [0, 0, 0], l: -1, h: W(0.1, 0.8, 0.035), e: [0, 0, 1], bd: DOWN, f: ft(0, 0.15, 8), k: [1, 0, 0.3], ms: 1100, hold: 300, c: 'Drive through your heels to stand tall' }
+    ],
+    steps: ['Stand with your feet hip-width apart and the bell between your ankles.', 'Push your hips back with a flat back and soft knees, and grip the handle.', 'Drive through your heels to stand tall.']
+  },
+  'Staggered-Stance Row': {
+    m: ['lats', 'traps', 'biceps'], held: BELL_R, still: 1, cam: 30, poses: row,
+    steps: ['Step the foot on the bell side back and hinge forward with a flat back.', 'Rest your free forearm on your front thigh.', 'Pull the bell to your hip pocket and squeeze your shoulder blade back.', 'Lower until your arm is long. Do all reps, then swap sides.']
+  },
+  'Kettlebell Halo': {
+    m: ['delts', 'traps', 'abs'], held: BELL_2, still: 2, cam: 52,
+    poses: [HALO.front, HALO.l, HALO.lb, HALO.back, HALO.rb, HALO.r, { ...HALO.front, hold: 250 }, HALO.r, HALO.rb, HALO.back, HALO.lb, HALO.l],
+    steps: ['Hold the bell upside down by the sides of the handle, at chest height.', 'Circle it slowly round your head, keeping it close.', 'Keep your ribs down and your stomach tight. Your head stays still.', 'Do all reps one way, then change direction.']
+  },
+  'Kettlebell Gorilla Row': {
+    m: ['lats', 'traps', 'biceps'], held: kb('LR'), still: 1, cam: 40,
+    poses: (() => {
+      const b: Pose = { p: [-0.33, 0.66, 0], l: 62, hd: -10, f: ft(0, 0.31, 22), k: [1, 0, 0.5], bd: DOWN };
+      const floor = W(0.1, 0.275, 0.15);
+      const top = S(-0.22, -0.27, 0.03);
+      const el: V3 = [-0.6, 1, 0.2];
+      return [
+        { ...b, h: floor, e: [0, 0, 1] as V3, ms: 1000, hold: 200, c: 'Wide stance, deep hinge, bells on the floor' },
+        { ...b, hR: top, eR: el, hL: floor, eL: [0, 0, 1] as V3, ms: 800, hold: 300, c: 'Row one bell to your ribs, push the other into the floor' },
+        { ...b, h: floor, e: [0, 0, 1] as V3, ms: 1000, hold: 200, c: 'Lower it with control' },
+        { ...b, hL: top, eL: el, hR: floor, eR: [0, 0, 1] as V3, ms: 800, hold: 300, c: 'Swap arms without twisting your body' }
+      ];
+    })(),
+    steps: ['Take a wide stance over the bells and hinge down with a flat back.', 'Row one bell towards your ribs while you press the other into the floor.', 'Lower it and row the other side. Do not let your body twist.', 'Only one bell? Do all reps on one side, then swap.']
+  },
+  'Kettlebell Suitcase Carry': {
+    m: ['obliques', 'forearms', 'traps'], held: BELL_R, still: 0, cam: 48,
+    poses: walk().map((q, i) => ({ ...q, hR: S(0, -0.61, 0.07), hL: S([0.2, 0, -0.2, 0][i], -0.56, 0.12), c: 'Walk slowly and tall. Do not lean towards the bell' })),
+    steps: ['Hold one bell at your side like a heavy suitcase.', 'Walk slowly with your shoulders level.', 'Do not lean towards the bell or away from it. Swap hands halfway.']
+  },
+  'Kettlebell Single-Leg Romanian Deadlift': {
+    m: ['hams', 'glutes'], held: BELL_R, still: 1, cam: 24, poses: oneLeg,
+    steps: ['Hold the bell in one hand and stand on the opposite leg.', 'Hinge at your hips and send your free leg straight back.', 'Keep both hips facing the floor and your back flat.', 'Squeeze your glute to stand. Rest your free hand on a wall if you wobble.']
+  },
+  'Kettlebell Split Squat': {
+    ...split({ p: [0, 0, 0], hR: S(0.02, -0.61, 0.07), hL: S(0.04, -0.4, 0.06), eL: [-0.6, 0, 1], bd: DOWN }, BELL_R),
+    steps: ['Take a long split stance with your back heel up.', 'Hold the bell at your side, or in the rack if that feels steadier.', 'Lower your back knee straight down, front shin upright, body tall.', 'Push up through the front heel. Do all reps, then swap sides.']
+  },
+  'Kettlebell Push-Up': {
+    ...pushup(), set: KBPUSH,
+    steps: ['Put the bell to one side and your hands flat on the floor.', 'Keep your elbows at about 45 degrees and lower your chest to the floor.', 'Push up with your body in one line.', 'Hands on the bell is a harder version. Only try it if the bell has a wide, flat base that cannot tip.']
+  },
+  'Kettlebell Clean to Front Squat': { m: ['glutes', 'quads', 'hams'], held: BELL_R, still: 3, cam: 38, poses: cleanSquat, steps: ['Swing the bell back between your legs and clean it to the rack.', 'Go straight into a front squat with your elbow in.', 'Drive up tall, then let the bell fall into the next swing.'] },
+  'Dead Bug Pullover': {
+    m: ['abs', 'lats'], held: BELL_2, still: 1, cam: 30, pitch: 14,
+    poses: (() => {
+      const bent: Foot = { at: [0.42, 0.52, 0.1], heel: 0, free: true, out: 0 };
+      const long: Foot = { at: [0.82, 0.17, 0.1], heel: -60, free: true, out: 0 };
+      const b = { ...supine, k: [0, 1, 0] as V3, e: [0.2, 0.2, 1] as V3 };
+      const up = { h: W(-0.45, 0.72, 0.045), bd: [0, 1, 0] as V3 };
+      const far = { h: W(-1.0, 0.32, 0.045), bd: [-0.94, 0.34, 0] as V3 };
+      return [
+        { ...b, ...up, f: bent, ms: 1300, hold: 250, c: 'Bell over your chest, knees over your hips' },
+        { ...b, ...far, fR: long, fL: bent, ms: 2000, hold: 300, c: 'Lower the bell overhead as one leg goes long' },
+        { ...b, ...up, f: bent, ms: 1300, hold: 250, c: 'Bring both back together' },
+        { ...b, ...far, fR: bent, fL: long, ms: 2000, hold: 300, c: 'Other leg. Lower back stays on the floor' }
+      ];
+    })(),
+    steps: ['Lie down with your knees bent at 90 degrees over your hips and the bell held over your chest.', 'Slowly lower the bell overhead while one leg goes straight.', 'Keep your lower back pressed into the floor. Go less far if it lifts.', 'Bring both back and swap legs.']
+  },
+  'Kettlebell Racked Reverse Lunge': { ...lunge({ p: [0, 0, 0], ...rack, hL: S(0.1, -0.5, 0.26) }, BELL_R, ['quads', 'glutes'], 0.13), steps: ['Hold the bell in the rack with your elbow on your ribs.', 'Step back with the opposite leg and lower until your knee gently taps the floor.', 'Drive through the front heel to stand.'] },
+  'Kettlebell Overhead Reverse Lunge': { ...lunge({ p: [0, 0, 0], ...lock, hL: S(0.1, -0.5, 0.26) }, BELL_R, ['quads', 'glutes', 'delts'], 0.13), steps: ['Lock the bell out overhead, arm by your ear.', 'Step back into a lunge. Keep your ribs over your hips.', 'Drive up through the front heel. The arm never bends.', 'Lower the bell to the rack if your arm starts to drift.'] },
+  'Kettlebell Clean to Thruster': { m: ['quads', 'glutes', 'delts'], held: BELL_R, still: 3, cam: 38, poses: thruster, steps: ['Clean the bell to the rack.', 'Drop straight into a front squat.', 'Stand up fast and use that drive to press the bell overhead.', 'Lower to the rack, then swing into the next rep.'] },
+  'Kettlebell Deadlift to High Pull': { m: ['glutes', 'hams', 'traps', 'delts'], held: BELL_R, still: 1, cam: 32, poses: pull, steps: ['Start with the bell on the floor and your hips back.', 'Drive your hips up hard.', 'Pull your elbow high and back so the bell floats to chest height.', 'Guide it back down to the floor.'] },
+  'Kettlebell Clean and Push Press': { m: ['delts', 'glutes', 'quads'], held: BELL_R, still: 4, cam: 38, poses: pushPress, steps: ['Clean the bell to the rack.', 'Dip your knees a little, chest tall.', 'Drive up with your legs and punch the bell overhead.', 'Use this in place of the snatch while you are learning.'] },
+  'Kettlebell Windmill': { m: ['obliques', 'delts', 'hams'], held: BELL_R, still: 1, cam: 72, poses: windmill, steps: ['Lock the bell out overhead. Turn both feet 45 degrees away from it.', 'Push your hip out towards the bell side.', 'Slide your free hand down the inside of your front leg. Keep your eyes on the bell.', 'Go only as low as your back stays straight, then stand up the same way.'] },
+  'Around-the-Body Pass': { m: ['abs', 'obliques', 'forearms'], still: 1, cam: 62, poses: pass, steps: ['Hold the bell in front of you at waist height.', 'Pass it round your body from hand to hand.', 'Keep your hips and stomach still. Do half the reps each way.'] },
+
+  // ---------------------------------------------------------------- warm-ups
+  'Bodyweight Squat': squat({ p: [0, 0, 0], h: S(0.58, 0.02, -0.04), e: [0, -0.4, 1] }, ['quads', 'glutes'], [], { lean: 28 }),
+  'Hip Hinge': { ...hinge(S(0, 0, 0), ['hams', 'glutes'], []), poses: hinge(S(0, 0, 0), [], []).poses.map((q) => ({ ...q, ...crossed })) },
+  'Hip Circles': { m: ['glutes', 'obliques'], still: 1, cam: 50, poses: ([[0.07, 0], [0, 0.09], [-0.07, 0], [0, -0.09]] as const).map(([x, z], i) => ({ ...stand, ...onHips, p: [x, 0.895, z] as V3, l: -x * 90, side: -z * 90, ps: z * 60, f: ft(0, 0.2, 10), ms: 520, c: i < 2 ? 'Hands on hips, draw slow, wide circles' : 'Change direction halfway' })) },
+  'Arm Swings': { m: ['chest', 'reardelts'], still: 1, cam: 62, poses: [{ ...stand, h: S(0.42, -0.02, -0.34), e: [0.3, -0.5, 1], ms: 620, c: 'Swing across your chest' }, { ...stand, h: S(-0.08, 0.02, 0.61), e: [-0.6, -0.4, 0.5], ms: 620, hold: 60, c: 'Then open wide, easy and loose' }] },
+  'Upper-Back Rotation': { m: ['obliques', 'lats'], still: 1, cam: 58, poses: [0, 42, 0, -42].map((tw, i) => ({ ...stand, ...crossed, f: ft(0, 0.17, 6), tw, ms: 900, hold: i % 2 ? 250 : 0, c: i % 2 ? 'Turn from your ribs, hips facing forward' : 'Arms crossed on your chest' })) },
+  Inchworm: {
+    m: ['hams', 'abs', 'delts'], still: 2, cam: 28,
+    poses: (() => {
+      const f = ft(0, 0.12, 4);
+      const toes = flip(f, { heel: 62 });
+      const fold: Pose = { p: [-0.2, 0.86, 0], l: 142, pl: 108, h: W(0.34, 0.05, 0.2), e: [-1, 0, 0.6], f, k: [1, 0, 0] };
+      const half: Pose = { p: [0.16, 0.86, 0], l: 128, pl: 112, h: W(0.8, 0.05, 0.2), e: [-1, 0, 0.6], f: flip(f, { heel: 25 }), k: [1, 0, 0] };
+      const out: Pose = { p: [0.86, 0.5, 0], l: 66, h: W(1.33, 0.05, 0.22), e: [-1, 0.1, 0.8], f: toes, k: [0, -1, 0] };
+      return [
+        { ...stand, f, ms: 1300, hold: 200, c: 'Stand tall' },
+        { ...fold, ms: 1300, hold: 150, c: 'Fold down, hands to the floor, soft knees' },
+        { ...half, ms: 1000, c: 'Walk your hands out' },
+        { ...out, ms: 1000, hold: 500, c: 'Pause in a strong push-up position' },
+        { ...half, ms: 1000, c: 'Walk your hands back in' },
+        { ...fold, ms: 1000, hold: 100, c: 'Then stand up' }
+      ];
+    })()
+  },
   'Kettlebell Russian Twist': twist(kb('mid')),
   'Dumbbell Russian Twist': twist([{ t: 'one' }]),
   'Russian Twist': twist([])
@@ -800,43 +968,121 @@ export const stillName = (name: string): string => {
 /* Playback                                                            */
 /* ------------------------------------------------------------------ */
 
-const span = (p: Pose) => (p.ms ?? 1000) + (p.hold ?? 0);
-export const loopMs = (m: Move): number => m.poses.reduce((n, p) => n + span(p), 0);
+/** One pose of a film: where it comes from, where it goes, and what is being shown. */
+interface Step { a: Shot; b: Shot; part: number }
+interface Part { move: Move; title: string; reps: string }
+export interface Film { steps: Step[]; parts: Part[]; total: number; /** One camera for the whole film, or one per part. */ steady: boolean }
 
-/** Which two poses we are between at a time in the loop, and how far. */
-export function moment(m: Move, ms: number): { a: Pose; b: Pose; k: number; i: number } {
-  let t = ((ms % loopMs(m)) + loopMs(m)) % loopMs(m);
-  // The loop opens in the first pose, so the first journey is towards the second.
-  const n = m.poses.length;
-  for (let j = 1; j <= n; j++) {
-    const i = j % n;
-    const b = m.poses[i];
-    if (t < span(b)) {
-      const raw = Math.min(1, t / (b.ms ?? 1000));
-      return { a: m.poses[(i + n - 1) % n], b, k: raw * raw * (3 - 2 * raw), i };
+const span = (p: Pose) => (p.ms ?? 1000) + (p.hold ?? 0);
+const film = (steps: Step[], parts: Part[], steady: boolean): Film => ({ steps, parts, steady, total: steps.reduce((n, s) => n + span(s.b), 0) });
+
+/** One movement, looping. It opens in the first pose. */
+export function filmFor(name: string, left = false): Film | null {
+  const own = moveFor(name);
+  if (!own) return null;
+  const move = left ? mirrored(own) : own;
+  const n = move.poses.length;
+  return film(move.poses.map((_, i) => ({ a: move.poses[i], b: move.poses[(i + 1) % n], part: 0 })), [{ move, title: name, reps: '' }], true);
+}
+
+/** Several movements one after another, each shown twice, with a cut between them. */
+export function filmOf(list: { move: string; reps: string }[]): Film {
+  const parts = list.map((x) => ({ move: moveFor(x.move) as Move, title: x.move, reps: x.reps }));
+  const steps = parts.flatMap(({ move }, part) => {
+    const p = move.poses;
+    const opening: Step = { a: p[0], b: { ...p[0], ms: 1, hold: 700 }, part };
+    const round = p.map((_, i): Step => ({ a: p[i], b: p[(i + 1) % p.length], part }));
+    return [opening, ...round, ...(p.length > 6 ? [] : round)];
+  });
+  return film(steps, parts, false);
+}
+
+/** The three flows as they are really done: no cuts, and the bell never goes down. */
+const FLOWS: Record<'chain' | 'grind' | 'rotate', { name: string; reps: string; seq: Shot[]; held?: Held[]; left?: boolean }[]> = (() => {
+  const h1 = clean[0];
+  const top = swing(true, BELL_R).poses[1];
+  const two = swing(false, BELL_2).poses;
+  const catchUp = [clean[0], clean[1], clean[2]];
+  const swap = tallPose({ l: 4, hR: PF, hL: PF, eR: [-0.5, -0.3, 1], eL: [-0.5, -0.3, 1], bd: DOWN, ms: 800, hold: 150, c: 'Bring it down in front and change hands' });
+  const gob = MOVES['Kettlebell Goblet Squat'].poses.map((q): Pose => ({ ...q, f: wide }));
+  const right = [
+    { name: 'Kettlebell Single-Leg Romanian Deadlift', reps: '4', seq: [oneLeg[0], oneLeg[1], oneLeg[0], oneLeg[1], oneLeg[0]] },
+    { name: 'Staggered-Stance Row', reps: '4', seq: [row[0], row[1], row[0], row[1], row[0]] },
+    { name: 'Kettlebell Clean to Thruster', reps: '4', seq: [...catchUp, thruster[3], thruster[4], thruster[5], swap] }
+  ];
+  return {
+    chain: [
+      { name: 'Single-Arm Kettlebell Swing', reps: '3', seq: [h1, top, h1, top] },
+      { name: 'Kettlebell Clean', reps: '3', seq: catchUp },
+      { name: 'Kettlebell Strict Press', reps: '3', seq: [lockUp('Press until your arm is by your ear'), rackUp('Lower to the rack'), lockUp('Press until your arm is by your ear'), rackUp('Lower to the rack')] },
+      { name: 'Kettlebell Racked Reverse Lunge', reps: '3', seq: [stepLow(rack, 'Step back with the opposite leg, tap the knee'), rackUp('Drive back to standing'), stepLow(rack, 'Step back with the opposite leg, tap the knee'), rackUp('Drive back to standing')] },
+      { name: 'Kettlebell Front Squat', reps: '3', seq: [rackLow('Sit straight down between your heels'), rackUp('Stand tall'), rackLow('Sit straight down between your heels'), rackUp('Stand tall', 1000, 500)] }
+    ],
+    grind: [
+      ...right,
+      ...right.map((x) => ({ ...x, left: true })),
+      { name: 'Kettlebell Goblet Squat', reps: '6', seq: [gob[0], gob[1], gob[0], gob[1], gob[0]], held: BELL_2 },
+      { name: 'Two-Hand Kettlebell Swing', reps: '10', seq: [two[0], two[1], two[0], two[1]], held: BELL_2 }
+    ],
+    rotate: [
+      { name: 'Kettlebell Deadlift to High Pull', reps: '3', seq: [pull[0], pull[1], pull[0], pull[1]] },
+      { name: 'Kettlebell Snatch', reps: '3', seq: [h1, MOVES['Kettlebell Snatch'].poses[1], lockUp('Punch your hand through and lock out', 330, 450)] },
+      { name: 'Kettlebell Overhead Reverse Lunge', reps: '3', seq: [stepLow(lock, 'Step back, ribs over your hips'), lockUp('Drive up, arm still locked'), stepLow(lock, 'Step back, ribs over your hips'), lockUp('Drive up, arm still locked')] },
+      { name: 'Kettlebell Windmill', reps: '2', seq: [windmill[0], windmill[1], windmill[0]] },
+      { name: 'Around-the-Body Pass', reps: '6', seq: [rackUp('Bring the bell down to your waist', 900, 0), pass[1], pass[2], pass[3], pass[0], pass[1], pass[2], pass[3], { ...pass[0], hold: 500 }] }
+    ]
+  };
+})();
+export type FlowId = keyof typeof FLOWS;
+
+export function filmOfFlow(id: FlowId, left = false): Film {
+  const parts: Part[] = [];
+  const shots: { q: Shot; part: number }[] = [];
+  FLOWS[id].forEach((x, i) => {
+    const base = moveFor(x.name) as Move;
+    const one: Move = { ...base, poses: x.seq, held: x.held ?? BELL_R, set: undefined };
+    const move = left !== Boolean(x.left) ? mirrored(one) : one;
+    parts.push({ move, title: x.name, reps: x.reps + (id === 'grind' && i < 6 ? (x.left ? ' left' : ' right') : '') });
+    move.poses.forEach((q) => shots.push({ q, part: i }));
+  });
+  const steps = shots.map(({ q, part }, i): Step => (i === 0 ? { a: q, b: { ...q, ms: 1, hold: 700 }, part } : { a: shots[i - 1].q, b: q, part }));
+  return film(steps, parts, true);
+}
+
+/** The film for a whole session: a continuous flow, or each movement in turn. */
+export const filmOfSession = (s: { flow?: FlowId; items: { move: string; reps: string }[] }, left = false): Film => (s.flow ? filmOfFlow(s.flow, left) : filmOf(s.items));
+
+export interface Moment extends Step { k: number }
+/** Where a film is at a time in its loop. */
+export function moment(f: Film, ms: number): Moment {
+  let t = ((ms % f.total) + f.total) % f.total;
+  for (const s of f.steps) {
+    if (t < span(s.b)) {
+      const raw = Math.min(1, t / (s.b.ms ?? 1000));
+      return { ...s, k: raw * raw * (3 - 2 * raw) };
     }
-    t -= span(b);
+    t -= span(s.b);
   }
-  return { a: m.poses[0], b: m.poses[0], k: 0, i: 0 };
+  return { ...f.steps[0], k: 0 };
 }
 
 export interface Scene { body: Body; cones: Cone[]; gear: Gear }
-export const sceneAt = (m: Move, a: Pose, b: Pose, k: number): Scene => {
+export const sceneAt = (m: Move, a: Shot, b: Shot, k: number): Scene => {
   const body = solve(a, b, k);
-  return { body, cones: shapes(body, m.m), gear: gearFor(m.held ?? [], m.set, body) };
+  return { body, cones: shapes(body, m.m), gear: gearFor(b.held ?? m.held ?? [], m.set, body) };
 };
 
-/** Every point the camera needs to keep in view over the whole loop. */
-export function extent(m: Move): V3[] {
+/** Every point the camera needs to keep in view over these moves. */
+export function extent(moves: Move[]): V3[] {
   const pts: V3[] = [];
   const near = (c: V3, r: number) => [0, 1, 2].forEach((i) => [-1, 1].forEach((s) => { const q: V3 = [...c]; q[i] += s * r; pts.push(q); }));
-  m.poses.forEach((p, i) => {
-    const s = sceneAt(m, m.poses[(i + m.poses.length - 1) % m.poses.length], p, 1);
+  moves.forEach((m) => m.poses.forEach((p) => {
+    const s = sceneAt(m, p, p, 1);
     s.cones.forEach((c) => { near(c.a, c.r); near(c.b, c.s); });
     s.gear.bells.forEach((b) => near([b.g[0] + b.d[0] * 0.17, b.g[1] + b.d[1] * 0.17, b.g[2] + b.d[2] * 0.17], 0.1));
     s.gear.discs.forEach((d) => near(d.a, d.r));
     s.gear.boxes.forEach((d) => near(d.c, Math.min(0.3, Math.max(...d.h))));
-  });
+  }));
   pts.push([0, 0, 0]);
   return pts;
 }
