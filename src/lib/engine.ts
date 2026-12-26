@@ -849,12 +849,16 @@ export function dayTimes(p: UserProfile, day: DayKind): DayTimes {
   };
 }
 
+/** The clock time some minutes after another. */
+export const toClockAfter = (time: string, mins: number): string => toClock(toMinutes(time) + mins);
+
 export interface PlanStep {
   time: string;
   /** Minutes from waking, for sorting. */
   at: number;
   title: string;
-  kind: 'wake' | 'meal' | 'workout' | 'kb' | 'walk' | 'bed';
+  kind: 'wake' | 'meal' | 'workout' | 'kb' | 'walk' | 'work' | 'travel' | 'stretch' | 'bed';
+  slot?: MealSlot;
   /** Movements of a kettlebell session. */
   moves?: string[];
   lines: string[];
@@ -936,6 +940,7 @@ export function dailyPlan(
       at: rel(at),
       title,
       kind: 'meal',
+      slot: meal.slot,
       lines: canteen && day.type === 'shift' && !meal.road
         ? [galley(meal.slot)]
         : meal.slot === 'Break'
@@ -962,6 +967,18 @@ export function dailyPlan(
     });
   }
 
+  // The working day, and on a travel day the hours on the move.
+  if (day.type === 'shift' && !day.trip) {
+    const from = toMinutes(p.shiftStart);
+    const to = from + p.shiftHours * 60;
+    out.push({ time: clock(from), at: rel(from), title: 'Start work', kind: 'work', lines: [] }, { time: clock(to), at: rel(to), title: 'Finish work', kind: 'work', lines: [] });
+  }
+  if (day.trip && toMinutes(day.trip.from) !== toMinutes(day.trip.to)) {
+    const from = ((toMinutes(day.trip.from) - m.wake) % 1440 + 1440) % 1440;
+    if (from < m.bed - m.wake) out.push({ time: day.trip.from, at: from, title: 'Travel', kind: 'travel', lines: [`No kitchen until ${day.trip.to}. Eat what you packed, or buy on the way.`] });
+  }
+  if (!training && day.kb == null && !day.trip) out.push({ time: clock(m.gym), at: rel(m.gym), title: '10-minute mobility', kind: 'stretch', lines: ['Hips, hamstrings, chest and back. No lifting today.'] });
+
   if (training) {
     out.push({
       time: clock(m.gym),
@@ -977,7 +994,10 @@ export function dailyPlan(
     });
   }
 
-  const walk = home ? m.Lunch + 30 : day.type === 'shift' ? m.Evening - 60 : m.Snack + 60;
+  let walk = home ? m.Lunch + 30 : day.type === 'shift' ? m.Evening - 60 : m.Snack + 60;
+  // Never in the middle of a session.
+  if (training && walk >= m.gym && walk < m.gym + 75) walk = m.gym + 75;
+  if (day.kb != null && m.kb != null && walk >= m.kb && walk < m.kb + 40) walk = m.kb + 40;
   out.push({
     time: clock(walk),
     at: rel(walk),
@@ -999,7 +1019,8 @@ export function dailyPlan(
     ]
   });
 
-  return out.sort((a, b) => a.at - b.at);
+  // Going to bed is always the last line.
+  return out.sort((a, b) => Number(a.kind === 'bed') - Number(b.kind === 'bed') || a.at - b.at);
 }
 
 export interface ShoppingLine {

@@ -11,11 +11,11 @@ import type { EquipmentItem } from '../data/equipmentMap';
 import { AISLES, ALLERGENS, FOODS, HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY, dishesFor } from '../data/menus';
 import type { Dish, MealSlot } from '../data/menus';
 import {
-  EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dayTimes, formatDate, impose, isHome,
-  mealText, menuForDay, movementsFor, planLabel, portionText, roadFood, shoppingList, templateFor
+  EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dailyPlan, dayTimes, formatDate, impose, isHome,
+  mealText, menuForDay, movementsFor, planLabel, portionText, roadFood, shoppingList, toClockAfter
 } from '../lib/engine';
 import type { RoadPicks } from '../data/travel';
-import type { DayPlan, Macros, SheetSide, Targets, UserProfile } from '../lib/engine';
+import type { DayPlan, Macros, PlanStep, SheetSide, Targets, UserProfile } from '../lib/engine';
 
 export type Volume = 1 | 2;
 
@@ -53,9 +53,9 @@ const kbPage = (id: string, v: Volume): number => KB_PAGE + KB_PAGES[v].indexOf(
 
 const weeksFor = (v: Volume): number[] => (v === 1 ? [1, 2, 3, 4, 5] : [6, 7, 8, 9, 10]);
 
-function Page({ n, label, children }: { n: number; label: string; children: ReactNode }) {
+function Page({ n, label, tight, children }: { n: number; label: string; tight?: boolean; children: ReactNode }) {
   return (
-    <section className="a5">
+    <section className={tight ? 'a5 daypage' : 'a5'}>
       {children}
       <div className="folio">
         <span>{label}</span>
@@ -73,7 +73,7 @@ function Cover({ profile, volume, schedule, dated, personal, coverNote, sample }
     <section className="a5 cover front">
       <div>
         <img src={heroTall} alt="" className="coverart" />
-        <div>
+        <div style={{ textAlign: 'center' }}>
           <Brand className="brand" />
           <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook{sample ? '' : `, ${planLabel(profile)}`}{coverNote ? `, ${coverNote}` : ''}</p>
           <h3 style={{ fontSize: '18pt', color: '#EFA21C', marginTop: '3mm' }}>
@@ -141,7 +141,7 @@ function TargetsPage({ profile, targets, personal }: BookletProps) {
       <div>
         <h3>How to use this book</h3>
         <p style={{ marginTop: '1mm' }}>
-          There is a page for all 35 days. Write the weight and reps in each white box, for example 60 × 10. When every set reaches the top
+          Each of the 35 days has its own page, with every time from waking to bed. Write the weight and reps in each white box, for example 60 × 10. When every set reaches the top
           of the rep range, add 2.5 to 5 kg next time. Grey boxes are not needed that day. Next to each meal, P, C and F are grams of protein,
           carbs and fat.
         </p>
@@ -325,8 +325,8 @@ function CircuitTable({ session, at, travel }: { session: KbSession; at: string 
         </thead>
         <tbody>
           {session.items.map((x) => (
-            <tr key={x.move} style={{ height: '9mm' }}>
-              <td style={{ padding: '0.5mm' }}><FormFigure movement={x.move} className="pw11" /></td>
+            <tr key={x.move} style={{ height: '7.8mm' }}>
+              <td style={{ padding: '0.5mm' }}><FormFigure movement={x.move} className="pw8" /></td>
               <td><strong>{x.move}</strong><br />{x.reps}</td>
               {[1, 2, 3].map((r) => <td key={r} className="fill" />)}
             </tr>
@@ -366,8 +366,33 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         m: m.macros
       }));
 
+  // The whole day in order. Meals keep their own wording; everything else is one line.
+  const plan = dailyPlan(profile, targets, day, menu, Boolean(day.session), galley);
+  const after = (time: string) => { const [a, b] = [time, t.wake].map((x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3))); return (a - b + 1440) % 1440; };
+  const rows: { step: PlanStep; meal?: (typeof meals)[number] }[] = [
+    ...plan.filter((x) => x.kind !== 'meal').map((step) => ({ step })),
+    ...meals.map((meal) => ({ step: { time: t[meal.slot], at: after(t[meal.slot]), title: meal.slot, kind: 'meal', lines: [] } as PlanStep, meal }))
+  ].sort((a, b) => Number(a.step.kind === 'bed') - Number(b.step.kind === 'bed') || a.step.at - b.step.at);
+  const kbs = day.kb != null ? kbSession(day.kb) : null;
+  const steps = day.type === 'shift' ? profile.workSteps + targets.extraSteps : profile.homeSteps;
+  const stepText = (x: PlanStep): ReactNode => {
+    switch (x.kind) {
+      case 'wake': return <><strong>Wake up.</strong> Drink 500 ml of water. Aim for {steps.toLocaleString('en-GB')} steps today.</>;
+      case 'work': return <strong>{x.title}</strong>;
+      case 'travel': return <><strong>Travel.</strong> No kitchen until {day.trip?.to}.</>;
+      case 'stretch': return <><strong>10-minute mobility.</strong> See below.</>;
+      case 'walk': return <><strong>Walk.</strong> 10 to 20 minutes if you are short of steps.</>;
+      case 'bed': return <><strong>Bed.</strong> Lights out for about {t.sleep} hours’ sleep. Screens off 30 minutes before.</>;
+      case 'workout': return <><strong>{day.session && SESSION_SHORT[day.session]} workout</strong> until about {toClockAfter(x.time, day.express ? 45 : 60)}. Warm up for 5 minutes first.</>;
+      case 'kb': return kbs && (day.kb as number) < CIRCUIT_FROM
+        ? <><strong>Kettlebells: {kbs.name}.</strong> {kbs.minutes} min, <strong>page {kbPage(kbs.id, day.week <= 5 ? 1 : 2)}</strong>. Bell ____ kg. Rounds ___</>
+        : <><strong>Circuit.</strong> {kbs?.minutes} minutes, no equipment. {day.session ? '' : 'See below.'}</>;
+      default: return x.title;
+    }
+  };
+
   return (
-    <Page n={n} label={`Day ${day.day} of 70`}>
+    <Page n={n} label={`Day ${day.day} of 70`} tight>
       <div className="dayhead">
         <div className="num">{day.day}</div>
         <div className="what">
@@ -382,18 +407,70 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         </div>
       </div>
 
-      {day.kb != null && day.kb < CIRCUIT_FROM && t.kb && (
-        <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
-          <strong>{t.kb} kettlebells{day.travel ? ', before you travel' : ''}</strong>: {kbSession(day.kb).short}. {kbSession(day.kb).minutes} min. <strong>See page {kbPage(kbSession(day.kb).id, day.week <= 5 ? 1 : 2)}.</strong> Bell ______ kg. Rounds ____{' '}
-          <span className="tick" style={{ width: '2.4mm', height: '2.4mm', verticalAlign: '-0.3mm' }} />
-        </p>
-      )}
+      <table>
+        <colgroup>
+          <col style={{ width: '14.5mm' }} />
+          <col />
+          <col style={{ width: '20mm' }} />
+          <col style={{ width: '15mm' }} />
+          <col style={{ width: '7.5mm' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>
+              {target.kcal.toLocaleString('en-GB')} kcal: {target.protein} g protein, {target.carbs} g carbs, {target.fat} g fat
+            </th>
+            <th>{galley ? 'Aim for' : 'Macros'}</th>
+            <th>What I ate</th>
+            <th>Done</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ step, meal }) =>
+            meal ? (
+              <tr key={meal.slot} style={{ height: '7mm' }}>
+                <td style={{ lineHeight: 1.12 }}>
+                  <strong>{step.time}</strong>
+                  <br />
+                  {meal.slot}
+                </td>
+                <td style={{ lineHeight: 1.12 }}>
+                  {meal.name && (
+                    <>
+                      <strong>{meal.name}.</strong>{' '}
+                    </>
+                  )}
+                  {meal.text}
+                  {meal.note && <strong> {meal.note}</strong>}
+                </td>
+                <td style={{ lineHeight: 1.12 }}>
+                  <strong>{Math.round(meal.m.kcal)} kcal</strong>
+                  <br />P {Math.round(meal.m.protein)} C {Math.round(meal.m.carbs)} F {Math.round(meal.m.fat)}
+                </td>
+                <td className="fill" />
+                <td style={{ textAlign: 'center' }}>
+                  <span className="tick" />
+                </td>
+              </tr>
+            ) : (
+              <tr key={step.kind + step.time} style={{ lineHeight: 1.12, background: step.kind === 'workout' || step.kind === 'kb' ? '#FBE3B4' : '#F1EFEB' }}>
+                <td><strong>{step.time}</strong></td>
+                <td colSpan={3}>{stepText(step)}</td>
+                <td style={{ textAlign: 'center' }}>
+                  <span className="tick" style={{ width: '2.8mm', height: '2.8mm', verticalAlign: 'middle' }} />
+                </td>
+              </tr>
+            )
+          )}
+        </tbody>
+      </table>
       {day.session ? (
         <div>
-          <div style={{ marginBottom: '1.8mm' }}>
+          <div style={{ marginBottom: '1mm' }}>
             <p>
-              {templateFor(day.session).focus}. {home ? 'About' : `${day.gym === 'work' ? 'Site gym' : 'Home gym'}, about`} {t.gym}.{' '}
-              {day.express ? 'Early 45-minute session before your last shift: pair the exercises and keep rests to 45 seconds.' : 'Lower each rep for 2 to 3 seconds.'}
+              <strong>{t.gym} workout{home ? '' : `, ${day.gym === 'work' ? 'site gym' : 'home gym'}`}.</strong>{' '}
+              {day.express ? 'Short session: pair the exercises and rest 45 seconds.' : 'Lower each rep for 2 to 3 seconds.'}
             </p>
           </div>
           <table>
@@ -415,9 +492,9 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
             </thead>
             <tbody>
               {moves.map((m) => (
-                <tr key={m.name} style={{ height: day.kb != null ? (moves.length > 4 ? '7.5mm' : '9.4mm') : moves.length > 5 ? '8mm' : moves.length > 4 ? '9.6mm' : '11.2mm' }}>
+                <tr key={m.name} style={{ height: moves.length > 5 ? '6.9mm' : moves.length > 4 ? '7.4mm' : '9mm' }}>
                   <td style={{ padding: '0.5mm' }}>
-                    <FormFigure movement={m.name} className={moves.length > 5 ? 'pw9' : day.kb != null || moves.length > 4 ? 'pw11' : 'pw12'} />
+                    <FormFigure movement={m.name} className={moves.length > 5 ? 'pw7' : moves.length > 4 ? 'pw8' : 'pw11'} />
                   </td>
                   <td>
                     <strong>{m.name}</strong>
@@ -451,57 +528,8 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         </div>
       )}
 
-      <table>
-        <colgroup>
-          <col style={{ width: '14.5mm' }} />
-          <col />
-          <col style={{ width: '20mm' }} />
-          <col style={{ width: '20mm' }} />
-          <col style={{ width: '8mm' }} />
-        </colgroup>
-        <thead>
-          <tr>
-            <th>Meal</th>
-            <th>
-              {target.kcal.toLocaleString('en-GB')} kcal: {target.protein} g protein, {target.carbs} g carbs, {target.fat} g fat
-            </th>
-            <th>{galley ? 'Aim for' : 'Macros'}</th>
-            <th>What I ate</th>
-            <th>Done</th>
-          </tr>
-        </thead>
-        <tbody>
-          {meals.map((m) => (
-            <tr key={m.slot} style={{ height: '8mm' }}>
-              <td>
-                <strong>{t[m.slot]}</strong>
-                <br />
-                {m.slot}
-              </td>
-              <td style={{ lineHeight: 1.18 }}>
-                {m.name && (
-                  <>
-                    <strong>{m.name}.</strong>{' '}
-                  </>
-                )}
-                {m.text}
-                {m.note && <strong> {m.note}</strong>}
-              </td>
-              <td style={{ lineHeight: 1.18 }}>
-                <strong>{Math.round(m.m.kcal)} kcal</strong>
-                <br />P {Math.round(m.m.protein)} C {Math.round(m.m.carbs)} F {Math.round(m.m.fat)}
-              </td>
-              <td className="fill" />
-              <td style={{ textAlign: 'center' }}>
-                <span className="tick" />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '2mm' }}>
-        {['Creatine 5 g', 'Vitamin D3 10 µg', 'Omega-3 (optional)', ...(day.session ? ['Caffeine before training (optional)'] : [])].map((s) => (
+        {['Creatine 5 g', 'Vitamin D3 10 µg', 'Omega-3 (optional)', ...(plan.some((x) => x.kind === 'workout' && x.lines.some((l) => l.startsWith('Optional'))) ? ['Caffeine before training (optional)'] : [])].map((s) => (
           <span key={s} style={{ display: 'flex', gap: '1.3mm', alignItems: 'center' }}>
             <span className="tick" />
             {s}

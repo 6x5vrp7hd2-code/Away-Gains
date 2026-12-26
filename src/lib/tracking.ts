@@ -66,7 +66,8 @@ export interface Totals {
   sets: number;
   kg: number;
 }
-const started = (l?: { done: boolean; sets: Record<string, SetEntry[]> }) => Boolean(l && (l.done || Object.values(l.sets).some((s) => s.some(isLogged))));
+/** A workout counts once it is finished or has a set logged. */
+export const started = (l?: { done: boolean; sets: Record<string, SetEntry[]> }) => Boolean(l && (l.done || Object.values(l.sets).some((s) => s.some(isLogged))));
 export function totals(logs: WorkoutLogs, dates: (iso: string) => boolean): Totals {
   const t: Totals = { workouts: 0, sets: 0, kg: 0 };
   Object.entries(logs).forEach(([iso, day]) => {

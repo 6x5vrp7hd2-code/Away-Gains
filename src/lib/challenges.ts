@@ -35,7 +35,7 @@ const finished = (logs: WorkoutLogs, iso: string): number => Object.values(logs[
 export const burned = (kg: number, logs: WorkoutLogs, outings: Outing[], iso: string): number =>
   Math.round(
     outings.filter((o) => o.iso === iso).reduce((n, o) => n + o.km * kg * { run: 1, walk: 0.5, ride: 0.3 }[o.kind], 0) +
-      Object.entries(logs[iso] ?? {}).reduce((n, [k, l]) => n + (!l?.done ? 0 : k === KB_LOG ? 3 * kg : 2.5 * kg * Math.min(1.5, Math.max(0.3, (l.mins && l.mins > 10 ? l.mins : 55) / 60))), 0)
+      Object.entries(logs[iso] ?? {}).reduce((n, [k, l]) => n + (!l?.done ? 0.15 * kg * Object.values(l?.sets ?? {}).flat().filter((s) => s.reps !== '').length : k === KB_LOG ? 3 * kg : 2.5 * kg * Math.min(1.5, Math.max(0.3, (l.mins && l.mins > 10 ? l.mins : 55) / 60))), 0)
   );
 
 const monthDays = (iso: string): string[] => {

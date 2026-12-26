@@ -2,9 +2,9 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LIMITS, MEASURES, SESSION_SHORT, daysBetween, formatDate } from '../lib/engine';
-import type { BodyEntry, DayPlan, Measure, Movement, Photos, Track, UserProfile, WorkoutLogs } from '../lib/engine';
+import type { BodyEntry, DayPlan, LogKey, Measure, Movement, Photos, Track, UserProfile, WorkoutLogs } from '../lib/engine';
 import { GROUPS, GROUP_OF, exercise, isTimed } from '../lib/library';
-import { best, bestSingle, byWeek, doneNames, lastTrained, milestone, muscleSets, pastWorkouts, plannedSets, totals, visits } from '../lib/tracking';
+import { best, bestSingle, byWeek, doneNames, isLogged, lastTrained, milestone, muscleSets, pastWorkouts, plannedSets, totals, visits } from '../lib/tracking';
 import type { Mark } from '../lib/tracking';
 import { muscleFilm } from '../lib/moves';
 import type { Muscle } from '../lib/rig';
@@ -319,9 +319,20 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
           <>
             <ul className="card divide-y divide-rail px-4">
               {past.slice(0, all ? 400 : 6).map((p) => (
-                <li key={p.iso + p.key} className="flex items-center justify-between gap-4 py-3">
+                <li key={p.iso + p.key}>
+                <details className="more">
+                <summary className="flex cursor-pointer items-center justify-between gap-4 py-3">
                   <span><span className="block font-semibold">{p.name ?? SESSION_SHORT[p.key as keyof typeof SESSION_SHORT] ?? 'My routine'}</span><span className="text-sm text-dim">{formatDate(p.iso)}{p.done ? '' : ', not finished'}</span></span>
                   <span className="text-right text-sm tabular-nums">{p.t.sets ? `${p.t.sets} sets` : 'Done'}{p.t.kg ? <span className="block text-dim">{num(p.t.kg)} kg</span> : null}</span>
+                </summary>
+                <ul className="space-y-1.5 pb-4 text-sm">
+                  {Object.entries(workouts[p.iso]?.[p.key as LogKey]?.sets ?? {}).flatMap(([n, sets]) => {
+                    const did = sets.filter(isLogged);
+                    return did.length ? [<li key={n}><span className="font-semibold">{n}</span><span className="block text-dim">{did.map((x) => setText(x, isTimed(exercise(n)?.setsReps ?? ''))).join(', ')}</span></li>] : [];
+                  })}
+                  {!p.t.sets && <li className="text-dim">No sets were logged.</li>}
+                </ul>
+                </details>
                 </li>
               ))}
             </ul>

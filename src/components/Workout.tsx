@@ -42,6 +42,8 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
   const [page, setPage] = useState<{ kind: 'info' | 'swap'; i: number } | null>(null);
   /** What has been typed but not ticked, by exercise and set. */
   const [draft, setDraft] = useState<Record<string, Partial<SetEntry>>>({});
+  /** Sets saved by typing in them. The tick on one of these starts the rest timer; it does not remove the set. */
+  const [typed, setTyped] = useState<Record<string, boolean>>({});
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -90,23 +92,29 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
   const save = (m: Movement, i: number, v: SetEntry) => onLog({ ...log, sets: { ...log.sets, [m.name]: setsOf(m).map((s, j) => (j === i ? v : s)) } });
   const type = (m: Movement, i: number, p: Partial<SetEntry>) => {
     const s = setsOf(m)[i];
-    // A ticked set stays ticked while its weight is changed; clearing the reps unticks it.
-    if (isLogged(s) && p.reps !== '') save(m, i, { ...s, ...p });
-    else {
+    const key = `${m.name}|${i}`;
+    const v = { ...valueOf(m, i), ...p };
+    // Typing a weight or reps saves the set straight away. Clearing the reps takes it out again.
+    if (Number(v.reps) && (isLogged(s) || p.kg !== '')) {
+      save(m, i, v);
+      if (!isLogged(s)) setTyped((t) => ({ ...t, [key]: true }));
+    } else {
       if (isLogged(s)) save(m, i, { kg: '', reps: '' });
-      setDraft((d) => ({ ...d, [`${m.name}|${i}`]: { ...(isLogged(s) ? { kg: s.kg } : d[`${m.name}|${i}`]), ...p } }));
+      setDraft((d) => ({ ...d, [key]: { ...(isLogged(s) ? { kg: s.kg } : d[key]), ...p } }));
     }
   };
   const tick = (m: Movement, i: number) => {
     const s = setsOf(m)[i];
-    if (isLogged(s)) {
-      setDraft((d) => ({ ...d, [`${m.name}|${i}`]: s }));
+    const key = `${m.name}|${i}`;
+    if (isLogged(s) && !typed[key]) {
+      setDraft((d) => ({ ...d, [key]: s }));
       save(m, i, { kg: '', reps: '' });
       return;
     }
     const v = valueOf(m, i);
     if (!Number(v.reps)) return;
-    save(m, i, v);
+    if (isLogged(s)) setTyped((t) => ({ ...t, [key]: false }));
+    else save(m, i, v);
     const more = i + 1 < rows(m);
     const later = moves.find((x) => x !== m && doneOf(x) < rows(x));
     const secs = restSeconds(m.rest);
@@ -114,12 +122,23 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
     if ((more || later) && secs > 0) setRest({ until: Date.now() + secs * 1000, total: secs, next: more ? `${m.name}, set ${i + 2}` : later?.name ?? '' });
     else setRest(null);
   };
-  const end = () => {
-    onLog({ ...log, done: true, mins: Math.max(1, mins) });
+  /** `all` also saves the sets not touched, with the numbers shown. */
+  const end = (all = false) => {
+    const sets = { ...log.sets };
+    if (all)
+      moves.forEach((m) => {
+        sets[m.name] = setsOf(m).map((s, i) => (i < rows(m) && !isLogged(s) && Number(valueOf(m, i).reps) ? valueOf(m, i) : s));
+      });
+    onLog({ ...log, sets, done: true, mins: Math.max(1, mins) });
     setRest(null);
     setShort(false);
     setFinished(true);
     box.current?.scrollTo(0, 0);
+  };
+  /** Leaving with every set logged finishes the workout. */
+  const leave = () => {
+    if (planned && did >= planned && !log.done) onLog({ ...log, done: true, mins: Math.max(1, mins) });
+    onClose();
   };
   const records = moves.filter((m) => {
     const was = best(visits(Object.fromEntries(Object.entries(logs).filter(([d]) => d < iso)), m.name)).single;
@@ -175,7 +194,7 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
       <div className="border-b border-white/10 px-4 pb-3 pt-[max(8px,env(safe-area-inset-top))]">
         <div className="mx-auto max-w-xl">
           <div className="flex items-center justify-between gap-3">
-            <button type="button" onClick={onClose} className="min-h-[44px] pr-3 font-semibold text-dim hover:text-white">Close</button>
+            <button type="button" onClick={leave} className="min-h-[44px] pr-3 font-semibold text-dim hover:text-white">Close</button>
             <p className="min-w-0 truncate font-semibold">{title}</p>
             <button type="button" onClick={() => (did < planned ? setShort(true) : end())} className={`min-h-[44px] rounded px-4 font-bold ${did >= planned ? 'bg-amber text-carbon hover:bg-white' : 'bg-raised hover:bg-rail'}`}>Finish</button>
           </div>
@@ -259,7 +278,7 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
           })}
           <li>
             <button type="button" onClick={() => (did < planned ? setShort(true) : end())} className="min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">Finish workout</button>
-            <p className="mt-3 text-center text-sm text-dim">Pale numbers are suggestions. Change them if you need to, then tick the set. Leave kg blank for bodyweight.</p>
+            <p className="mt-3 text-center text-sm text-dim">Type your weight or reps and the set is saved. Tick a set to save the numbers shown and start your rest timer. Leave kg blank for bodyweight.</p>
           </li>
         </ol>
       </div>
@@ -276,10 +295,11 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
       {short && (
         <div className="border-t border-amber bg-plate px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
           <div className="mx-auto max-w-xl">
-            <p className="mb-3 font-semibold">{did ? `${planned - did} set${planned - did === 1 ? '' : 's'} not ticked. Finish anyway?` : 'No sets ticked yet. Mark the workout as done anyway?'}</p>
+            <p className="mb-3 font-semibold">{did ? `${planned - did} set${planned - did === 1 ? '' : 's'} not logged yet.` : 'No sets logged yet.'}</p>
+            <button type="button" onClick={() => end(true)} className="mb-3 min-h-[52px] w-full rounded bg-amber font-bold text-carbon hover:bg-white">I did them all: save the numbers shown</button>
             <div className="flex gap-3">
               <button type="button" onClick={() => setShort(false)} className="min-h-[52px] flex-1 rounded bg-raised font-semibold hover:bg-rail">Keep going</button>
-              <button type="button" onClick={end} className="min-h-[52px] flex-1 rounded bg-amber font-bold text-carbon hover:bg-white">Finish</button>
+              <button type="button" onClick={() => end()} className="min-h-[52px] flex-1 rounded bg-raised font-semibold hover:bg-rail">Finish without them</button>
             </div>
           </div>
         </div>

@@ -2,10 +2,10 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { KB_LOG, daysBetween, formatDate } from '../lib/engine';
-import type { DayPlan, Outing, Track, UserProfile, WorkoutLogs } from '../lib/engine';
+import type { DayPlan, Outing, SetEntry, Track, UserProfile, WorkoutLogs } from '../lib/engine';
 import { burned } from '../lib/challenges';
 import type { Medal } from '../lib/challenges';
-import { bestSingle, doneNames, visits } from '../lib/tracking';
+import { bestSingle, doneNames, started, visits } from '../lib/tracking';
 import { Icon } from './Art';
 import { LineChart } from './Charts';
 import { ChallengeRows, MedalSheet } from './Medals';
@@ -13,7 +13,7 @@ import { Choice, Sheet, cleanLong, num } from './ui';
 
 const kindOf = (d: DayPlan, logs: WorkoutLogs, today: string): 'done' | 'missed' | 'plan' | 'travel' | 'rest' => {
   const l = logs[d.iso] ?? {};
-  if (Object.values(l).some((x) => x?.done)) return 'done';
+  if (Object.values(l).some(started)) return 'done';
   if (d.travel && !d.session && d.kb == null) return 'travel';
   if (!d.session && d.kb == null) return 'rest';
   return d.iso < today ? 'missed' : 'plan';
@@ -55,7 +55,7 @@ export function PlanChart({ schedule, logs, today }: { schedule: DayPlan[]; logs
     let b = 0;
     const plan = schedule.map((d) => (a += (d.session ? 1 : 0) + (d.kb != null ? 1 : 0)));
     const now = Math.max(-1, Math.min(69, daysBetween(schedule[0].iso, today)));
-    const you = schedule.slice(0, now + 1).map((d) => (b += Object.entries(logs[d.iso] ?? {}).filter(([k, l]) => l?.done && (k === KB_LOG || !k.startsWith('own_'))).length));
+    const you = schedule.slice(0, now + 1).map((d) => (b += Object.entries(logs[d.iso] ?? {}).filter(([k, l]) => started(l) && (k === KB_LOG || !k.startsWith('own_'))).length));
     return { plan, you, now };
   }, [schedule, logs, today]);
   const W = 340;
@@ -104,7 +104,13 @@ export function PlanChart({ schedule, logs, today }: { schedule: DayPlan[]; logs
 export function ProgressChart({ schedule, logs, today, track }: { schedule: DayPlan[]; logs: WorkoutLogs; today: string; track: Track }) {
   const [show, setShow] = useState<'plan' | 'strength' | 'weight'>('plan');
   const lift = useMemo(() => {
-    const all = doneNames(logs).map((n) => ({ n, p: visits(logs, n).map((v) => ({ iso: v.iso, y: Math.round(Math.max(0, ...v.sets.map(bestSingle)) * 10) / 10 })).filter((q) => q.y > 0) }));
+    const all = doneNames(logs).map((n) => {
+      const list = visits(logs, n);
+      const line = (f: (s: SetEntry) => number) => list.map((v) => ({ iso: v.iso, y: Math.round(Math.max(0, ...v.sets.map(f)) * 10) / 10 })).filter((q) => q.y > 0);
+      // Sets of more than 12 give no fair estimate, so those exercises show the heaviest weight.
+      const single = line(bestSingle);
+      return single.length ? { n, what: 'estimated best single lift', p: single } : { n, what: 'heaviest weight', p: line((s) => Number(s.kg) || 0) };
+    });
     return all.sort((a, b) => b.p.length - a.p.length)[0];
   }, [logs]);
   const weight = track.body.flatMap((b) => (b.weight ? [{ iso: b.iso, y: b.weight }] : []));
@@ -112,7 +118,7 @@ export function ProgressChart({ schedule, logs, today, track }: { schedule: DayP
     <div className="card p-4">
       <div className="mb-4"><Choice<'plan' | 'strength' | 'weight'> label="Progress chart" value={show} options={[{ id: 'plan', label: 'Sessions' }, { id: 'strength', label: 'Strength' }, { id: 'weight', label: 'Weight' }]} onChange={setShow} /></div>
       {show === 'plan' && <PlanChart schedule={schedule} logs={logs} today={today} />}
-      {show === 'strength' && (lift?.p.length ? <><p className="mb-1 text-sm text-dim">{lift.n}, estimated best single lift</p><LineChart key={lift.n} points={lift.p} unit="kg" label={lift.n} /></> : <p className="py-8 text-center text-dim">Log a set with a weight and your strength line starts here.</p>)}
+      {show === 'strength' && (lift?.p.length ? <><p className="mb-1 text-sm text-dim">{lift.n}, {lift.what}</p><LineChart key={lift.n} points={lift.p} unit="kg" label={lift.n} /></> : <p className="py-8 text-center text-dim">Log a set with a weight and your strength line starts here.</p>)}
       {show === 'weight' && (weight.length ? <LineChart points={weight} unit="kg" label="Weight" /> : <p className="py-8 text-center text-dim">Add your weight in Progress, Body, and your line starts here.</p>)}
     </div>
   );

@@ -18,7 +18,7 @@ import { Welcome } from './components/Welcome';
 import {
   EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, WEEKDAYS, buildSchedule, calcTargets,
   KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, isHome, isIsoDate, lastSets, loadData, makeBackup, mealText, menuForDay,
-  movementsFor, nextBlockPhotos, parseBackup, planLabel, roadFood, routineMoves, portionText, sanitiseProfile, saveData, shoppingList, todayIso
+  movementsFor, nextBlockPhotos, parseBackup, planLabel, roadFood, routineMoves, portionText, sanitiseProfile, saveData, shoppingList, toClockAfter, todayIso
 } from './lib/engine';
 import type {
   AppData, DayPlan, FoodEntry, GalleyLogs, Routine, LogKey, Macros, Movement, Photos, PlanType, PlanStep, ScaledMeal, SessionLog, Track, TravelSession, Trip, UserProfile,
@@ -37,10 +37,10 @@ import { ROAD_RULES } from './data/travel';
 import type { RoadPicks } from './data/travel';
 import { Workout } from './components/Workout';
 import { LIBRARY } from './lib/library';
-import { isLogged } from './lib/tracking';
+import { isLogged, started as hasSets } from './lib/tracking';
 import { Button, Choice, MealMacros, More, NumberField, Panel, Row, Sheet, Still, WatchHow, clock, num, setText } from './components/ui';
 
-type Tab = 'today' | 'train' | 'food' | 'progress' | 'settings' | 'plan' | 'booklet';
+type Tab = 'day' | 'today' | 'train' | 'food' | 'progress' | 'settings' | 'plan' | 'booklet';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'today', label: 'Dashboard', icon: 'today' },
@@ -988,29 +988,116 @@ function TodayCard({ view, onStart, onKb, onTrain }: { view: Day; onStart: () =>
   );
 }
 
-/** The day's times, one line each. */
-function Timetable({ view, onFood, onTrain }: { view: Day; onFood: () => void; onTrain: () => void }) {
-  const { steps, session, kb } = view;
+/** One day on its own page: every time from waking to bed. */
+function DayTab({ view, profile, ate, onEat, onStart, onKb, onFood, onTrain, onPlan, onDay }: {
+  view: Day;
+  profile: UserProfile;
+  ate: string[];
+  onEat: (slot: string) => void;
+  onStart: () => void;
+  onKb: () => void;
+  onFood: () => void;
+  onTrain: () => void;
+  onPlan: () => void;
+  onDay: (n: number) => void;
+}) {
+  const { day, steps, session, moves, kb, kbDone, log, food, canteen, times } = view;
+  const [making, setMaking] = useState<ScaledMeal | null>(null);
+  const home = isHome(profile);
+  const arrow = 'grid h-12 w-12 shrink-0 place-items-center rounded bg-raised hover:bg-rail disabled:opacity-30';
+  const sets = setsIn(moves, log);
+  const body = (x: PlanStep): ReactNode => {
+    const meal = x.meal;
+    if (x.kind === 'workout' && session)
+      return (
+        <>
+          <p className="text-lg font-semibold leading-tight">{WORKOUT_NAME[session]}</p>
+          <p className="text-sm text-dim">Until about {toClockAfter(x.time, view.express ? 45 : 60)} · {view.gym === 'work' && !home ? 'gym at work' : 'at home'}</p>
+          <ul className="mt-2 space-y-1">
+            {moves.map((m) => <li key={m.name} className="flex justify-between gap-3"><span>{m.name}</span><span className="shrink-0 text-dim">{m.setsReps}</span></li>)}
+          </ul>
+          <p className="mt-2 text-sm text-dim">{x.lines.join(' ')}</p>
+          <button type="button" onClick={onStart} className={`mt-3 min-h-[52px] w-full rounded font-bold ${log.done ? 'bg-raised hover:bg-rail' : 'bg-amber text-carbon hover:bg-white'}`}>{log.done ? 'See my workout' : sets.done ? `Carry on (${sets.done} of ${sets.all} sets)` : 'Start workout'}</button>
+        </>
+      );
+    if (x.kind === 'kb' && kb)
+      return (
+        <>
+          <p className="text-lg font-semibold leading-tight">{kb.name}</p>
+          <p className="text-sm text-dim">Until about {toClockAfter(x.time, 30)}</p>
+          <p className="mt-2 text-sm text-dim">{kb.items.map((i) => i.move).join(', ')}</p>
+          <button type="button" onClick={onKb} className={`mt-3 min-h-[52px] w-full rounded font-bold ${kbDone || session ? 'bg-raised hover:bg-rail' : 'bg-amber text-carbon hover:bg-white'}`}>{kbDone ? 'Done: see my session' : 'Start'}</button>
+        </>
+      );
+    if (meal?.road) {
+      const r = roadFood(profile, meal, view.meals);
+      return (
+        <>
+          <p><span className="font-semibold">Pack:</span> {r.pack.text}</p>
+          <p className="mt-1"><span className="font-semibold">Or buy:</span> {r.shop.text}</p>
+          <p className="mt-1 text-sm text-dim">Aim for about {num(Math.round(meal.macros.kcal))} kcal and {Math.round(meal.macros.protein)} g protein</p>
+          <button type="button" onClick={onFood} className="min-h-[44px] text-sm font-semibold text-dim hover:text-white">More choices in Food</button>
+        </>
+      );
+    }
+    if (meal)
+      return (
+        <>
+          <p className="text-lg font-semibold leading-tight">{meal.dish.name}</p>
+          <p className="mt-1">{mealText(meal)}</p>
+          <p className="mt-1 text-sm text-dim">{num(Math.round(meal.macros.kcal))} kcal · {Math.round(meal.macros.protein)} g protein · {Math.round(meal.macros.carbs)} g carbs · {Math.round(meal.macros.fat)} g fat</p>
+          {meal.batch && <p className="mt-1 text-sm font-semibold">{meal.batch === 'first' ? 'Make two: this one and tomorrow’s.' : 'You made this one yesterday.'}</p>}
+          {x.supplements && <p className="mt-1 text-sm text-dim">With it: creatine 5 g, vitamin D3 10 micrograms.</p>}
+          <button type="button" onClick={() => setMaking(meal)} aria-label={`How to make ${meal.dish.name}`} className="min-h-[44px] text-sm font-semibold text-dim hover:text-white">How to make it</button>
+        </>
+      );
+    return (
+      <>
+        {x.lines.map((l) => <p key={l} className="text-dim">{l}</p>)}
+        {x.aim && <p className="mt-1 text-sm text-dim">Aim for about {num(Math.round(x.aim.kcal))} kcal and {Math.round(x.aim.protein)} g protein</p>}
+      </>
+    );
+  };
   return (
-    <ol className="divide-y divide-rail">
-      {steps.map((x) => {
-        const meal = x.meal;
-        const go = x.kind === 'meal' ? onFood : x.kind === 'workout' || x.kind === 'kb' ? onTrain : null;
-        const text = meal ? (meal.road ? 'No kitchen: see what to pack or buy' : meal.dish.name) : x.kind === 'workout' && session ? WORKOUT_NAME[session] : x.kind === 'kb' ? kb?.name : x.kind === 'meal' ? '' : x.lines.join(' ');
-        const body = (
-          <>
-            <span className="w-12 shrink-0 font-semibold tabular-nums">{x.time}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold leading-tight">{x.title}</span>
-              {text && <span className="block text-sm text-dim">{text}</span>}
-            </span>
-            {go && <Icon name="right" className="h-4 w-4 shrink-0 text-dim" />}
-          </>
-        );
-        const row = 'flex min-h-[52px] w-full items-center gap-3 py-2 text-left';
-        return <li key={x.title + x.time}>{go ? <button type="button" onClick={go} className={row}>{body}</button> : <div className={row}>{body}</div>}</li>;
-      })}
-    </ol>
+    <div className="mx-auto max-w-2xl space-y-5">
+      <button type="button" onClick={onPlan} className="flex min-h-[44px] items-center gap-2 font-semibold text-dim hover:text-white"><Icon name="left" /> All 70 days</button>
+      <header>
+        <div className="flex items-center justify-between gap-3">
+          <button type="button" aria-label="Day before" disabled={day.day <= 1} onClick={() => onDay(day.day - 1)} className={arrow}><Icon name="left" /></button>
+          <div className="text-center">
+            <h1 className="display text-4xl">Day {day.day}</h1>
+            <p className="mt-1 text-dim">{day.weekday}, {formatDate(day.iso)}{home ? (day.travel ? ' · Travel day' : '') : ` · ${day.travel ? 'Travel day' : PLACE[day.type]}`}</p>
+          </div>
+          <button type="button" aria-label="Day after" disabled={day.day >= 70} onClick={() => onDay(day.day + 1)} className={arrow}><Icon name="right" /></button>
+        </div>
+        <dl className="mt-5 grid grid-cols-4 gap-2 text-center">
+          {[[times.wake, 'wake up'], [num(food.kcal), 'kcal'], [`${food.protein} g`, 'protein'], [times.bed, 'bed']].map(([v, k]) => (
+            <div key={k} className="card flex flex-col-reverse px-1 py-3"><dt className="text-sm text-dim">{k}</dt><dd className="font-bold tabular-nums">{v}</dd></div>
+          ))}
+        </dl>
+      </header>
+      <ol className="card divide-y divide-rail px-4">
+        {steps.map((x) => {
+          const slot = x.meal && !x.meal.road ? x.meal.slot : null;
+          const train = x.kind === 'workout' || x.kind === 'kb';
+          const plain = !x.meal && !x.aim && !train;
+          return (
+            <li key={x.title + x.time} className="flex gap-3 py-4">
+              <span className={`w-[52px] shrink-0 text-lg font-bold leading-snug tabular-nums ${train ? 'text-amber' : ''}`}>{x.time}</span>
+              <div className="min-w-0 flex-1">
+                <p className={plain ? 'text-lg font-semibold leading-snug' : 'text-sm leading-[1.6] text-dim'}>{x.title}</p>
+                {body(x)}
+              </div>
+              {slot && !canteen && (
+                <button type="button" aria-pressed={ate.includes(slot)} aria-label={`Eaten: ${x.meal?.dish.name}`} onClick={() => onEat(slot)} className={`grid h-11 w-11 shrink-0 place-items-center rounded ${ate.includes(slot) ? 'bg-amber text-carbon' : 'border-2 border-rail text-dim hover:border-white'}`}><Icon name="check" /></button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <Button onClick={onTrain}>Change this day’s training</Button>
+      {making && <Recipe meal={making} onClose={() => setMaking(null)} />}
+    </div>
   );
 }
 
@@ -1869,7 +1956,7 @@ export default function App() {
 
   const done = useMemo(() => {
     const inPlan = new Set(schedule.map((d) => d.iso));
-    return new Set(Object.keys(workouts).filter((iso) => inPlan.has(iso) && Object.entries(workouts[iso]).some(([k, l]) => k !== KB_LOG && !k.startsWith('own_') && l?.done)));
+    return new Set(Object.keys(workouts).filter((iso) => inPlan.has(iso) && Object.entries(workouts[iso]).some(([k, l]) => k !== KB_LOG && !k.startsWith('own_') && hasSets(l))));
   }, [workouts, schedule]);
 
   // Another workout or gym chosen for one day only.
@@ -1882,7 +1969,9 @@ export default function App() {
   const view = useMemo((): Day => {
     const day = openDay;
     const mine = choice?.iso === day.iso ? choice : null;
-    const session = mine?.session ?? day.session;
+    // A different workout already logged on this day stays on show.
+    const logged = (Object.entries(workouts[day.iso] ?? {}).find(([k, l]) => k !== KB_LOG && !k.startsWith('own_') && hasSets(l))?.[0] ?? null) as SessionId | null;
+    const session = mine?.session ?? (day.session && hasSets(workouts[day.iso]?.[day.session]) ? day.session : logged ?? day.session);
     const gym = mine?.gym ?? day.gym;
     const log: SessionLog = (session && workouts[day.iso]?.[session]) || { done: false, sets: {} };
     const next: SessionId = day.session ?? schedule.find((d) => d.iso > day.iso && d.session)?.session ?? (isHome(profile) && profile.trainDays.length <= 3 ? 'full_body' : 'chest_biceps');
@@ -1924,8 +2013,8 @@ export default function App() {
   const seen = (list: Medal[]) => setTrack((t) => ({ ...t, medals: { ...t.medals, ...Object.fromEntries(list.map((m) => [m.id, m.on ?? today])) } }));
   // Someone who has already been logging for a while is not shown every old medal in turn.
   useEffect(() => {
-    if (unseen.length > 3) seen(unseen.slice(3));
-  }, [unseen.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!running && unseen.length > 3) seen(unseen.slice(3));
+  }, [unseen.length, running]); // eslint-disable-line react-hooks/exhaustive-deps
   const routine = running && typeof running === 'object' ? track.routines.find((r) => r.id === running.own) : undefined;
 
   const patch = (p: Partial<UserProfile>) => setProfile((prev) => sanitiseProfile({ ...prev, ...p }));
@@ -1940,7 +2029,7 @@ export default function App() {
   };
   const show = (next: Tab) => {
     setTab(next);
-    if (!['train', 'food'].includes(next)) setPickedDay(null);
+    if (!['train', 'food', 'day'].includes(next)) setPickedDay(null);
     window.scrollTo(0, 0);
   };
 
@@ -1988,7 +2077,7 @@ export default function App() {
             </button>
             <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-white/10 bg-carbon pb-[env(safe-area-inset-bottom)] md:static md:border-0 md:pb-0">
               {TABS.map((t) => {
-                const active = tab === t.id || (tab === 'booklet' && t.id === 'plan');
+                const active = tab === t.id || (['booklet', 'day'].includes(tab) && t.id === 'plan');
                 return (
                   <button
                     key={t.id}
@@ -2008,9 +2097,14 @@ export default function App() {
                 );
               })}
             </nav>
-            <button type="button" aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => show('settings')} className={`flex min-h-[44px] items-center gap-2 rounded px-4 font-semibold ${tab === 'settings' ? 'bg-white text-carbon' : 'bg-raised hover:bg-rail'}`}>
-              <Icon name="setup" /> Me
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label="Back to today" aria-current={tab === 'day' && openDay.iso === today ? 'page' : undefined} onClick={() => { show('day'); setPickedDay(null); }} className={`flex min-h-[44px] items-center gap-2 rounded px-4 font-semibold ${tab === 'day' && openDay.iso === today ? 'bg-white text-carbon' : 'bg-raised hover:bg-rail'}`}>
+                <Icon name="clock" /> Today
+              </button>
+              <button type="button" aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => show('settings')} className={`flex min-h-[44px] items-center gap-2 rounded px-4 font-semibold ${tab === 'settings' ? 'bg-white text-carbon' : 'bg-raised hover:bg-rail'}`}>
+                <Icon name="setup" /> Me
+              </button>
+            </div>
           </div>
         </header>
 
@@ -2057,7 +2151,7 @@ export default function App() {
               food={
                 <>
                   <button type="button" onClick={() => show('food')} className="card mb-3 block w-full p-5 text-left hover:bg-raised"><DayTotals eaten={view.eaten} target={view.food} small /></button>
-                  <More title="Today’s timetable"><Timetable view={view} onFood={() => show('food')} onTrain={() => show('train')} /></More>
+                  <Row title="Your full day" text={`Every time from ${view.times.wake} to ${view.times.bed}`} icon={<Icon name="clock" className="h-6 w-6 text-amber" />} onClick={() => { show('day'); setPickedDay(openDay.iso); }} />
                 </>
               }
               onPlan={() => show('plan')}
@@ -2106,9 +2200,23 @@ export default function App() {
               done={done}
               onBooklet={() => show('booklet')}
               onOpen={(iso) => {
-                show('train');
+                show('day');
                 setPickedDay(iso);
               }}
+            />
+          )}
+          {tab === 'day' && (
+            <DayTab
+              view={view}
+              profile={profile}
+              ate={track.eaten[openDay.iso] ?? []}
+              onEat={(slot) => setTrack((t) => { const a = t.eaten[openDay.iso] ?? []; return { ...t, eaten: { ...t.eaten, [openDay.iso]: a.includes(slot) ? a.filter((x) => x !== slot) : [...a, slot] } }; })}
+              onStart={startWorkout}
+              onKb={() => setRunning('kb')}
+              onFood={() => show('food')}
+              onTrain={() => show('train')}
+              onPlan={() => show('plan')}
+              onDay={(n) => { setPickedDay(schedule[n - 1].iso); window.scrollTo(0, 0); }}
             />
           )}
           {tab === 'settings' && <SettingsTab profile={profile} patch={patch} data={{ profile, workouts, galley, photos, track }} restore={restore} onBooklet={() => show('booklet')} />}

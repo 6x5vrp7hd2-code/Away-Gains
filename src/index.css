@@ -184,6 +184,7 @@ h3 {
 
 .a5 .brand {
   display: block;
+  margin: 0 auto;
   width: 92mm;
   height: auto;
 }
@@ -288,6 +289,22 @@ h3 {
   background: repeating-linear-gradient(#fff 0 6.7mm, #a8a39b 6.7mm 6.95mm);
 }
 
+.a5.daypage {
+  gap: 1.7mm;
+}
+
+.a5.daypage .writein {
+  height: 8.6mm;
+}
+
+.a5.daypage .ruled {
+  min-height: 5mm;
+}
+
+.a5.daypage .dayhead .what {
+  padding: 1.4mm 3mm;
+}
+
 .a5.cover {
   padding: 6mm;
 }
@@ -312,6 +329,11 @@ h3 {
 .a5 .pw7 {
   flex: none;
   width: 7mm;
+}
+
+.a5 .pw8 {
+  flex: none;
+  width: 8.4mm;
 }
 
 .a5 .pw9 {
