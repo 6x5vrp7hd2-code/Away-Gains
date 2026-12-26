@@ -1,7 +1,8 @@
 /**
  * Every exercise in the app as a short loop of key poses for the 3D mannequin in rig.ts.
- * Technique follows published coaching guides (American Council on Exercise exercise library and technique series,
- * StrongFirst, NSCA). Each pose carries the short instruction shown under the picture.
+ * The kettlebell swing and get-up were checked against published coaching guides. The other movements follow
+ * standard technique and have not been checked by a qualified trainer yet.
+ * Each pose carries the short instruction shown under the picture.
  */
 import { bench, dipBars, join, post, pullBar, seat, step } from './gear';
 import type { Held, Setting } from './gear';
