@@ -371,6 +371,8 @@ export interface Movement {
   sets: number;
   rest: string;
   cue: string;
+  /** The plan's own exercise, when this one was swapped in. */
+  from?: string;
 }
 
 export const templateFor = (id: SessionId): WorkoutTemplate => {
@@ -403,7 +405,7 @@ export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFri
     if (to && canDo(to, equipment) && !names.has(to.name)) {
       names.add(to.name);
       const setsReps = isTimed(to.setsReps) === isTimed(ex.setsReps) ? ex.setsReps : to.setsReps;
-      return [{ name: to.name, detail: '', muscleGroup: to.groups[0], setsReps, sets: parseInt(setsReps, 10) || 3, rest: ex.rest, cue: to.cue }];
+      return [{ name: to.name, from: own.replace(/\s*\([^)]+\)/, '').trim(), detail: '', muscleGroup: to.groups[0], setsReps, sets: parseInt(setsReps, 10) || 3, rest: ex.rest, cue: to.cue }];
     }
     const picked = own;
     const bracket = picked.match(/\(([^)]+)\)/);

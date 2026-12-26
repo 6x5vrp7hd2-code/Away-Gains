@@ -8,7 +8,7 @@ interface ArtProps {
 
 export type IconName =
   | 'setup' | 'food' | 'train' | 'calendar' | 'booklet' | 'plus' | 'minus' | 'check' | 'left' | 'right'
-  | 'download' | 'upload' | 'reset' | 'print' | 'trash';
+  | 'chart' | 'today' | 'download' | 'upload' | 'reset' | 'print' | 'trash';
 
 const ICONS: Record<IconName, ReactNode> = {
   setup: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" />,
@@ -16,6 +16,8 @@ const ICONS: Record<IconName, ReactNode> = {
   train: <path d="M3 9.5v5M6 6.5v11M18 6.5v11M21 9.5v5M6 12h12" />,
   calendar: <path d="M4 6h16v14H4zM4 10.5h16M8 3.5V7M16 3.5V7M8 15h2M14 15h2" />,
   booklet: <path d="M12 6v14M12 6C9 4 6 4 3 5v13c3-1 6-1 9 2 3-3 6-3 9-2V5c-3-1-6-1-9 1Z" />,
+  chart: <path d="M4 20V4M4 20h16M8.5 16v-4M13 16V8M17.5 16v-6" />,
+  today: <path d="M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,

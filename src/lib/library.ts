@@ -73,6 +73,8 @@ export const isTimed = (setsReps: string): boolean => /sec/.test(setsReps);
 export function swapsFor(name: string, kit: EquipmentItem[], taken: string[]): Exercise[] {
   const me = exercise(name);
   if (!me) return [];
-  const score = (x: Exercise) => (x.groups[0] === me.groups[0] ? 10 : 0) + x.groups.filter((g) => me.groups.includes(g)).length * 2 - Math.abs(x.groups.length - me.groups.length);
+  const kind = me.name.match(/Squat|Lunge|Deadlift|Press|Fly|Push-Up|Dips|Curl|Raise|Row|Pulldown|Pull-Up|Chin-Up|Extension|Plank|Crunch|Twist|Carry|Bridge|Thrust|Swing/g) ?? [];
+  const kin = (n: string) => kind.filter((k) => n.includes(k)).length;
+  const score = (x: Exercise) => (x.groups[0] === me.groups[0] ? 10 : 0) + x.groups.filter((g) => me.groups.includes(g)).length * 2 - Math.abs(x.groups.length - me.groups.length) + (x.need === me.need ? 1.5 : 0) + (me.need !== 'none' && x.need !== 'none' && x.need !== 'band' ? 1 : 0) + kin(x.name) * 1.2;
   return LIBRARY.filter((x) => x.name !== me.name && !taken.includes(x.name) && canDo(x, kit) && x.groups.includes(me.groups[0])).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
 }

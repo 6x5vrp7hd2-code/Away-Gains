@@ -108,7 +108,7 @@ export function PhotosPanel({ photos, onChange }: { photos: Photos; onChange: Ch
                 {photo && <span className="block text-sm text-dim">{formatDate(photo.iso, true)}</span>}
               </figcaption>
               <div className="flex flex-wrap gap-2">
-                <AddPhoto slot={slot} label={photo ? 'Change' : 'Add'} main={!photo} onAdd={(p) => onChange({ ...photos, [slot]: p })} />
+                <AddPhoto slot={slot} label={photo ? 'Change' : 'Add'} onAdd={(p) => onChange({ ...photos, [slot]: p })} />
                 {photo && (
                   <DeleteButton label={`Delete ${TITLE[slot].toLowerCase()} photo`} onDelete={() => onChange({ ...photos, [slot]: null })} />
                 )}
