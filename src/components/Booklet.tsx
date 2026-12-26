@@ -12,8 +12,9 @@ import { AISLES, ALLERGENS, FOODS, HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY, 
 import type { Dish, MealSlot } from '../data/menus';
 import {
   EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dayTimes, formatDate, impose, isHome,
-  mealText, menuForDay, movementsFor, planLabel, portionText, shoppingList, templateFor
+  mealText, menuForDay, movementsFor, planLabel, portionText, roadFood, shoppingList, templateFor
 } from '../lib/engine';
+import type { RoadPicks } from '../data/travel';
 import type { DayPlan, Macros, SheetSide, Targets, UserProfile } from '../lib/engine';
 
 export type Volume = 1 | 2;
@@ -303,6 +304,9 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
   );
 }
 
+/** What to pack or buy, on one line. */
+const roadLine = (r: RoadPicks): string => `Pack: ${r.pack.text}. Or buy: ${r.shop.text}.`;
+
 /** A no-equipment circuit, printed on its own day. */
 function CircuitTable({ session, at, travel }: { session: KbSession; at: string | null; travel: boolean }) {
   return (
@@ -334,7 +338,7 @@ function CircuitTable({ session, at, travel }: { session: KbSession; at: string 
 }
 
 function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; targets: Targets; day: DayPlan; dated: boolean; n: number }) {
-  const t = dayTimes(profile, { type: day.type, express: day.express, kb: day.kb, travel: day.travel });
+  const t = dayTimes(profile, day);
   const home = isHome(profile);
   const target = day.type === 'shift' ? targets.work : targets.home;
   const galley = day.type === 'shift' && profile.cateringMode === 'employer_catered';
@@ -342,8 +346,12 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
   const moves = day.session
     ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round, profile.swaps)
     : [];
+  const road = (slot: string) => {
+    const m = menu.meals.find((x) => x.road && x.slot === slot);
+    return m ? { slot: m.slot, name: 'No kitchen', text: roadLine(roadFood(profile, m, menu.meals)), note: '', m: m.macros } : null;
+  };
   const meals = galley
-    ? GALLEY_PLATE.map((g) => ({
+    ? GALLEY_PLATE.map((g) => road(g.slot) ?? ({
         slot: g.slot,
         name: '',
         text: `${g.text}.`,
@@ -352,8 +360,8 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
       }))
     : menu.meals.map((m) => ({
         slot: m.slot,
-        name: m.dish.name,
-        text: mealText(m),
+        name: m.road ? 'No kitchen' : m.dish.name,
+        text: m.road ? roadLine(roadFood(profile, m, menu.meals)) : mealText(m),
         note: m.batch === 'first' ? 'Make two.' : m.batch === 'second' ? 'Made yesterday.' : '',
         m: m.macros
       }));

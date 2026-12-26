@@ -217,6 +217,15 @@ export const sessionWord = (x: KbSession): 'Circuit' | 'Kettlebells' => (x.group
 
 export const kbById = (id: string): KbSession => [...KB_SESSIONS, ...CIRCUITS].find((s) => s.id === id) ?? KB_SESSIONS[0];
 
-/** Weeks 1 and 2 learn the basics, 3 to 5 alternate the circuits (A/B, C/A, B/C), 6 to 10 rotate the flows. */
-const ORDER = ['foundation', 'foundation', 'foundation', 'foundation', 'a', 'b', 'c', 'a', 'b', 'c', 'flow1', 'flow2', 'flow3', 'flow1', 'flow2', 'flow3', 'flow1', 'flow2', 'flow3', 'flow1'];
-export const kbSession = (n: number): KbSession => (n >= CIRCUIT_FROM ? CIRCUITS[(n - CIRCUIT_FROM) % CIRCUITS.length] : kbById(ORDER[Math.min(Math.max(0, n), ORDER.length - 1)]));
+/**
+ * Weeks 1 and 2 learn the basics, 3 to 5 take the circuits in turn, 6 to 10 take the flows in turn.
+ * The number is the week (from 0) times ten, plus which session of that week it is.
+ */
+export const kbSession = (n: number): KbSession => {
+  if (n >= CIRCUIT_FROM) return CIRCUITS[(n - CIRCUIT_FROM) % CIRCUITS.length];
+  const week = Math.floor(n / 10);
+  const nth = n % 10;
+  if (week < 2) return kbById('foundation');
+  if (week < 5) return kbById(['a', 'b', 'c'][((week - 2) * 2 + nth) % 3]);
+  return kbById(['flow1', 'flow2', 'flow3'][((week - 5) * 2 + nth) % 3]);
+};

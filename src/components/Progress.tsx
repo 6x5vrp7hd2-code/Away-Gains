@@ -8,7 +8,10 @@ import { best, bestSingle, byWeek, doneNames, lastTrained, milestone, muscleSets
 import type { Mark } from '../lib/tracking';
 import { muscleFilm } from '../lib/moves';
 import type { Muscle } from '../lib/rig';
+import type { Medal } from '../lib/challenges';
 import { LineChart, WeekBars } from './Charts';
+import { ProgressChart } from './Dashboard';
+import { MedalWall } from './Medals';
 import { ExerciseSheet } from './Library';
 import { Player } from './MoveDemo';
 import { PhotosPanel } from './Photos';
@@ -129,7 +132,11 @@ function BodyTracking({ track, setTrack, today, weightKg, onWeight }: { track: T
   );
 }
 
+export type ProgressPart = 'strength' | 'muscles' | 'body' | 'history' | 'medals';
 interface Props {
+  part: ProgressPart;
+  setPart: (p: ProgressPart) => void;
+  medals: Medal[];
   profile: UserProfile;
   workouts: WorkoutLogs;
   schedule: DayPlan[];
@@ -143,11 +150,10 @@ interface Props {
   onWeight: (kg: number) => void;
 }
 
-export function ProgressTab({ profile, workouts, schedule, today, movesOn, track, setTrack, photos, setPhotos, onWeight }: Props) {
+export function ProgressTab({ part, setPart, medals, profile, workouts, schedule, today, movesOn, track, setTrack, photos, setPhotos, onWeight }: Props) {
   const start = schedule[0].iso;
   const week = Math.max(0, Math.min(9, Math.floor(daysBetween(start, today) / 7)));
   const inWeek = (iso: string) => Math.floor(daysBetween(start, iso) / 7) === week;
-  const [part, setPart] = useState<'strength' | 'muscles' | 'body' | 'history'>('strength');
   const [bar, setBar] = useState<'workouts' | 'sets' | 'kg'>('workouts');
   const [lift, setLift] = useState('');
   const [sheet, setSheet] = useState('');
@@ -184,14 +190,17 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
             <div key={k} className="card flex flex-col-reverse px-1 py-3"><dt className="text-sm leading-tight text-dim">{k}</dt><dd className="display text-2xl">{v}</dd></div>
           ))}
         </dl>
-        <div role="tablist" aria-label="Progress" className="mt-6 grid grid-cols-4 border-b border-rail text-center">
-          {([['strength', 'Strength'], ['muscles', 'Muscles'], ['body', 'Body'], ['history', 'History']] as const).map(([id, text]) => (
-            <button key={id} type="button" role="tab" aria-selected={part === id} onClick={() => setPart(id)} className={`-mb-px min-h-[48px] border-b-2 font-semibold ${part === id ? 'border-amber text-white' : 'border-transparent text-dim hover:text-white'}`}>{text}</button>
+        <div role="tablist" aria-label="Progress" className="mt-6 grid grid-cols-5 border-b border-rail text-center">
+          {([['strength', 'Strength'], ['muscles', 'Muscles'], ['body', 'Body'], ['history', 'History'], ['medals', 'Medals']] as const).map(([id, text]) => (
+            <button key={id} type="button" role="tab" aria-selected={part === id} onClick={() => setPart(id)} className={`-mb-px min-h-[48px] border-b-2 text-[15px] font-semibold ${part === id ? 'border-amber text-white' : 'border-transparent text-dim hover:text-white'}`}>{text}</button>
           ))}
         </div>
       </header>
 
+      {part === 'medals' && <MedalWall list={medals} />}
       {part === 'strength' && (<>
+      <Section title="Progress chart"><ProgressChart schedule={schedule} logs={workouts} today={today} track={track} /></Section>
+
       <Section title="Benchmarks" text="Your next target on each main lift. Weights are your estimated best single lift.">
         <ul className="space-y-3">
           {mains.map((n) => (
@@ -270,7 +279,7 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-sm text-dim">Sets done against the sets in your plan. A set counts as one for the main muscle and half for muscles that help. Kettlebell sessions and circuits are not counted as sets.</p>
+          <p className="mt-4 text-sm text-dim">Sets done against the sets in your plan. A set counts as one for the main muscle and half for muscles that help. Kettlebell sets you log count too.</p>
             </>
           ) : (
             <ul className="mt-5 divide-y divide-rail">

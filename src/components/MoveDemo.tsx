@@ -78,13 +78,13 @@ export function Player({ film, label, className, hint = false, face }: { film: F
       }
       size();
       // A still figure is only redrawn when it is turned.
-      const look = `${t.yaw}|${el.width}`;
+      const look = `${t.yaw}|${el.width}|${stage.ready}`;
       if (fixed && look === drawn) return;
       drawn = look;
       const m = moment(film, c.at);
       const { move } = film.parts[m.part];
       const s = sceneAt(move, m.a, m.b, m.k);
-      stage.draw(s.cones, s.gear, frameCamera(points[m.part], angle(m.part) + t.yaw, film.steady && many ? 8 : move.pitch ?? 8, 1.25), s.body);
+      stage.draw(s, frameCamera(points[m.part], angle(m.part) + t.yaw, film.steady && many ? 8 : move.pitch ?? 8, 1.25));
       if (m.part !== at) {
         at = m.part;
         setPart(at);

@@ -1,129 +1,11 @@
-/** Draws the trainer and the kit with WebGL: skin, hair, face, vest, shorts and trainers, lit by a spotlight. */
-import { add, cross, mix, mul, norm, sub } from './rig';
-import type { Body, Cone, V3 } from './rig';
-import type { Gear } from './gear';
-
-const VERT = 'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}';
-const FRAG = `precision highp float;
-varying vec2 v;
-uniform vec4 A[40];uniform vec4 B[40];uniform vec4 S[5];
-uniform vec4 RA[18];uniform vec4 RB[18];uniform int nR;
-uniform vec4 DA[8];uniform vec4 DB[8];uniform int nD;
-uniform vec4 XC[6];uniform vec4 XH[6];uniform vec2 XR[6];uniform int nX;
-uniform vec4 KG[2];uniform vec3 KD[2];uniform vec3 KN[2];
-uniform vec3 HP,HU,HF;uniform vec3 PP,PU,PF;uniform vec3 SU[2];uniform vec4 HG[2];uniform vec3 HX[2],HN[2];
-uniform vec4 GB;uniform vec3 eye,cr,cu,cf;uniform vec2 zoom;uniform vec2 spot;uniform float px;
-float rod(vec3 p,vec4 a,vec4 b){vec3 q=p-a.xyz,d=b.xyz-a.xyz;float l=max(length(d),1e-4);float k=clamp((a.w-b.w)/l,-.9,.9);float y=dot(q,d)/l;float x=sqrt(max(dot(q,q)-y*y,0.));float t=clamp((y-x*k/sqrt(1.-k*k))/l,0.,1.);return length(q-d*t)-mix(a.w,b.w,t);}
-float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
-float limb(vec3 p,int o,float d,float k1){
-  vec4 a[6];vec4 b[6];
-  return d;}
-/* Four fingers and a thumb: wrapped round whatever is held, or open and straight. */
-float hand(vec3 p,vec4 g,vec3 x,vec3 n){
-  vec3 q=p-g.xyz;vec3 d=cross(n,x);vec3 h=vec3(dot(q,x),dot(q,d),dot(q,n));float e=1e3;
-  for(int i=0;i<4;i++){float o=(float(i)-1.5)*.0205;float a=abs(float(i)-1.2);
-    if(g.w>.5){e=min(e,rod(h,vec4(o,-.016,.024,.0125),vec4(o,.022,.018,.0118)));e=min(e,rod(h,vec4(o,.022,.018,.0118),vec4(o,.018,-.018,.0105)));}
-    else{vec3 k=vec3(o*1.02,.022,0.);vec3 m=vec3(o*1.12,.062-a*.004,-.006);e=min(e,rod(h,vec4(k,.0115),vec4(m,.0102)));e=min(e,rod(h,vec4(m,.0102),vec4(o*1.16,.094-a*.009,-.02,.0084)));}}
-  float palm=rod(h,vec4(-.016,-.018,.006,.022),vec4(.016,-.016,.006,.022));palm=sm(palm,rod(h,vec4(-.02,.004,.006,.0165),vec4(.02,.004,.006,.0165)),.02);
-  palm=sm(palm,rod(h,vec4(0.,-.075,.002,.0265),vec4(0.,-.02,.006,.023)),.03);
-  e=sm(e,palm,.012);
-  return sm(e,g.w>.5?rod(h,vec4(.03,-.022,-.004,.0135),vec4(.012,.014,-.026,.0105)):rod(h,vec4(.026,-.02,-.004,.0135),vec4(.052,.022,-.016,.0095)),.012);}
-vec3 inHead(vec3 p){vec3 q=p-HP;return vec3(dot(q,HF),dot(q,HU),dot(q,cross(HF,HU)));}
-float hairline(vec3 h){return clamp(.012+h.x*.62,-.07,.052)-abs(h.z)*.12;}
-/* Nose, ears, brow, chin and hair, in the head's own directions. */
-float head(vec3 p,float d){
-  vec3 h=inHead(p);h.z=abs(h.z);
-  d=sm(d,rod(h,vec4(.083,.004,0.,.007),vec4(.101,-.03,0.,.0125)),.016);
-  d=sm(d,rod(h,vec4(.074,.022,.006,.012),vec4(.062,.022,.04,.012)),.018);
-  d=sm(d,rod(h,vec4(.062,-.088,0.,.026),vec4(.03,-.074,.034,.022)),.03);
-  vec3 e=(h-vec3(-.004,-.012,.088))/vec3(.018,.031,.013);d=min(d,(length(e)-1.)*.0115);
-  d+=.0045*exp(-dot(h-vec3(.082,.003,.032),h-vec3(.082,.003,.032))*5500.);
-  float cap=rod(h,vec4(-.01,.031,0.,.0965),vec4(-.01,-.05,0.,.066));
-  float cut=hairline(h)-h.y;return min(d,max(cap,cut));}
-/* Loose training shorts: a sleeve over each thigh, cut square at the hem. */
-float shorts(vec3 p,int o){vec4 a=o<1?A[28]:A[34],b=o<1?B[28]:B[34];vec3 d=b.xyz-a.xyz;vec3 e=a.xyz+d*.56;float r=rod(p,vec4(a.xyz,.101),vec4(e,.088));float y=dot(p-e,normalize(d));return max(r,y);}
-float body(vec3 p){
-  float d=1e3,t=length(p-S[0].xyz)-S[0].w;
-  if(t>.3)d=t;else{for(int i=0;i<16;i++){float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));d=i==0?r:sm(d,r,i<13?.042:i<14?.06:.05);}
-    if(length(p-HP)<.2)d=head(p,d);}
-  float q=length(p-S[1].xyz)-S[1].w;
-  if(q>.12)d=min(d,q);else{float m=rod(p,A[16],vec4(B[16].xyz,mod(B[16].w,2.)));float e=m;for(int i=17;i<21;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.045);if(length(p-HG[0].xyz)<.17)e=sm(e,hand(p,HG[0],HX[0],HN[0]),.022);d=min(sm(d,m,.06),e);}
-  q=length(p-S[2].xyz)-S[2].w;
-  if(q>.12)d=min(d,q);else{float m=rod(p,A[22],vec4(B[22].xyz,mod(B[22].w,2.)));float e=m;for(int i=23;i<27;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.045);if(length(p-HG[1].xyz)<.17)e=sm(e,hand(p,HG[1],HX[1],HN[1]),.022);d=min(sm(d,m,.06),e);}
-  q=length(p-S[3].xyz)-S[3].w;
-  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=28;i<34;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.05);float n=length(p-A[28].xyz)-A[28].w;d=min(sm(d,max(n,e),.07),e);d=min(d,shorts(p,0));}
-  q=length(p-S[4].xyz)-S[4].w;
-  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=34;i<40;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.05);float n=length(p-A[34].xyz)-A[34].w;d=min(sm(d,max(n,e),.07),e);d=min(d,shorts(p,1));}
-  return d;}
-float disc(vec3 p,vec4 a,vec4 b){vec3 q=p-a.xyz,d=b.xyz-a.xyz;float l=length(d);d/=l;float y=dot(q,d);float x=length(q-d*y)-a.w+.012;y=abs(y-l*.5)-l*.5+.012;return min(max(x,y),0.)+length(max(vec2(x,y),0.))-.012;}
-vec2 gear(vec3 p){
-  float far=length(p-GB.xyz)-GB.w;if(far>.3)return vec2(far,0.);
-  vec2 d=vec2(1e3,0.);float r;
-  for(int i=0;i<18;i++){if(i>=nR)break;r=rod(p,RA[i],vec4(RB[i].xyz,RA[i].w));if(r<d.x)d=vec2(r,RB[i].w);}
-  for(int i=0;i<8;i++){if(i>=nD)break;r=disc(p,DA[i],DB[i]);if(r<d.x)d=vec2(r,DB[i].w);}
-  for(int i=0;i<6;i++){if(i>=nX)break;vec3 q=p-XC[i].xyz;q.xy=vec2(XR[i].x*q.x-XR[i].y*q.y,XR[i].y*q.x+XR[i].x*q.y);vec3 e=abs(q)-XH[i].xyz+.015;r=length(max(e,0.))+min(max(e.x,max(e.y,e.z)),0.)-.015;if(r<d.x)d=vec2(r,XC[i].w);}
-  for(int i=0;i<2;i++){if(KG[i].w<.5)continue;vec3 q=p-KG[i].xyz;float y=dot(q,KD[i]),x=dot(q,KN[i]);float z=dot(q,cross(KD[i],KN[i]));
-    float s=length(vec3(x,(y-.165)*(y>.165?1.08:1.),z))-.098;
-    vec2 h=vec2(abs(x)-.042,y-.045);h=vec2(length(max(vec2(h.x,-h.y),0.))+min(max(h.x,-h.y),0.)-.045,z);
-    if(y>.09){h=vec2(abs(x)-.08+(y-.09)*.15,z);}
-    r=max(length(h)-.0155,y-.17);r=sm(r,s,.02);if(r<d.x)d=vec2(r,2.);}
-  return d;}
-float all(vec3 p){return min(body(p),gear(p).x);}
-vec3 nrm(vec3 p){vec2 e=vec2(.0015,-.0015);return normalize(e.xyy*all(p+e.xyy)+e.yyx*all(p+e.yyx)+e.yxy*all(p+e.yxy)+e.xxx*all(p+e.xxx));}
-float shade(vec3 p,vec3 l){float r=1.,t=.02;for(int i=0;i<18;i++){float h=all(p+l*t);r=min(r,6.*h/t);t+=clamp(h*.8,.03,.16);if(r<.02||t>2.2)break;}return clamp(r,0.,1.);}
-void main(){
-  vec3 rd=normalize(cf+cr*v.x*zoom.x+cu*v.y*zoom.y);
-  float t=0.,near=1e3;bool hit=false;
-  float tf=rd.y<-1e-4?-eye.y/rd.y:1e3;
-  vec3 c0=vec3(spot.x,.9,spot.y);float b=dot(c0-eye,rd);t=max(b-2.2,.1);float end=min(b+2.2,tf);
-  for(int i=0;i<70;i++){float d=all(eye+rd*t);if(d<.0012){hit=true;break;}near=min(near,d/t);t+=d*.95;if(t>end)break;}
-  vec3 key=normalize(vec3(.35,.95,.55));vec3 col=vec3(.028);
-  if(tf<30.){vec3 p=eye+rd*tf;float r=length((p.xz-spot)*vec2(.62,.8));float pool=smoothstep(1.35,.15,r);
-    float ao=clamp(all(p+vec3(0.,.07,0.))/.07,0.,1.)*.6+.4;float sh=r<1.3?shade(p+vec3(0.,.004,0.),key):1.;
-    col=mix(vec3(.028),vec3(.19,.145,.112),pool*(.3+.7*sh)*ao);}
-  vec3 bg=col;
-  float cover=hit?1.:clamp(1.-near/px,0.,1.)*0.;
-  if(hit){vec3 p=eye+rd*t;vec3 n=nrm(p);float db=body(p);vec2 g=gear(p);vec3 base;float gloss=.25;
-    float skin=0.;
-    if(db<g.x){
-      float w=0.,h=0.,vest=0.,foot=0.,hd=0.,armw=0.;int side=0;float best=1e3;
-      for(int i=0;i<40;i++){float ht=step(2.,B[i].w);float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));float k=exp(-max(r,0.)*150.);w+=k;h+=k*ht;
-        if(i<12)vest+=k;if(i==33||i==39)foot+=k;if(i==14||i==15)hd+=k;if(i>15&&i<28)armw+=k;}
-      w=max(w,1e-4);h=smoothstep(.22,.62,h/w);vest=smoothstep(.44,.56,vest/w);foot=smoothstep(.5,.62,foot/w);
-      vec3 tone=vec3(.60,.375,.262);base=tone;skin=1.;gloss=.2;
-      vec3 hl=inHead(p);
-      if(length(hl)<.17&&hd/w>.35){
-        float z=abs(hl.z);float stub=smoothstep(-.03,-.06,hl.y)*smoothstep(-.02,.03,hl.x);base=mix(base,vec3(.36,.24,.185),stub*.3);
-        if(hl.x>.03){float lip=smoothstep(.0085,.004,abs(hl.y+.057+z*.08))*smoothstep(.024,.017,z);base=mix(base,vec3(.50,.25,.20),lip*.75);base=mix(base,vec3(.2,.09,.08),smoothstep(.0022,.0008,abs(hl.y+.0565))*smoothstep(.022,.017,z));
-          vec2 ey=vec2((z-.032)/.0125,(hl.y-.002)/.0062);float eye=smoothstep(1.15,.8,length(ey));base=mix(base,vec3(.78,.76,.73),eye);
-          base=mix(base,vec3(.05,.035,.03),smoothstep(1.2,.85,length(vec2((z-.031)/.0058,(hl.y-.002)/.0062))));
-          float brow=smoothstep(.0052,.003,abs(hl.y-.0195-(z-.03)*-.06))*smoothstep(.051,.046,z)*smoothstep(.013,.018,z);base=mix(base,vec3(.08,.055,.045),brow);}
-        float hr=smoothstep(-.003,.004,hl.y-hairline(hl))*smoothstep(.0,.006,length(hl-vec3(-.012,.0,0.))-.085);
-        if(hl.y>hairline(hl)&&rod(vec3(hl.x,hl.y,z),vec4(-.01,.031,0.,.0965),vec4(-.01,-.05,0.,.066))<.004){base=vec3(.06,.042,.034);skin=0.;gloss=.12;}
-      }
-      vec3 q=p-PP;float up=dot(q,PU);
-      base=mix(base,vec3(.50,.50,.505),vest);skin*=1.-vest;
-      float sh=min(shorts(p,0),shorts(p,1));
-      float side1=step(dot(q,cross(PF,PU)),0.);vec3 hp=side1<.5?A[28].xyz:A[34].xyz,kn=side1<.5?B[28].xyz:B[34].xyz;float along=dot(p-hp,kn-hp)/dot(kn-hp,kn-hp);
-      bool hips=length(p-hp)<.215&&along<.56&&up<.062&&length(p-HG[0].xyz)>.1&&length(p-HG[1].xyz)>.1&&armw/w<.3;
-      if(!hips&&along<.56&&length(p-hp)<.215&&up>=.062&&armw/w<.3&&vest<.5){base=vec3(.50,.50,.505);skin=0.;}
-      if(sh<.003||hips||(vest>.5&&up<.062)){base=vec3(.105,.105,.115);skin=0.;gloss=.1;
-        float hem=min(abs(dot(p-mix(A[28].xyz,B[28].xyz,.56),normalize(B[28].xyz-A[28].xyz))),abs(dot(p-mix(A[34].xyz,B[34].xyz,.56),normalize(B[34].xyz-A[34].xyz))));
-        if(sh<.003&&hem<.011)base=vec3(.92,.52,.05);
-        if(up>.045&&vest>.5)base=vec3(.17,.17,.18);}
-      if(foot>.01){float l=length(p-A[33].xyz)<length(p-A[39].xyz)?0.:1.;vec3 a=l<.5?A[33].xyz:A[39].xyz;vec3 su=l<.5?SU[0]:SU[1];float y=dot(p-a,su);
-        vec3 shoe=y<-.012?vec3(.82,.81,.79):vec3(.12,.12,.13);if(y>-.012&&y<-.003)shoe=vec3(.92,.52,.05);base=mix(base,shoe,foot);skin*=1.-foot;}
-      base=mix(base,mix(vec3(1.,.55,.04),base*vec3(1.9,1.1,.3),.25),h*.88);
-      skin*=1.-h*.6;}
-    else{base=g.y<.5?vec3(.1,.1,.105):g.y<1.5?vec3(.62,.62,.64):g.y<2.5?vec3(.94,.55,.05):vec3(.17,.165,.16);gloss=g.y<1.5?.5:.2;}
-    float w0=clamp((dot(n,key)+.35)/1.35,0.,1.);float df=w0*w0;
-    float sky=.5+.5*n.y;float ao=(clamp(all(p+n*.05)/.05,0.,1.)*.5+clamp(all(p+n*.16)/.16,0.,1.)*.5)*.75+.25;
-    float rim=pow(1.-max(dot(n,-rd),0.),3.);vec3 hv=normalize(key-rd);
-    float fill=max(dot(n,normalize(vec3(-.5,.15,.8))),0.);
-    vec3 warm=mix(vec3(1.),vec3(1.12,.93,.86),skin*(1.-w0));
-    col=base*warm*(df*1.12*(.45+.55*ao)+(sky*.32+.12+fill*.34)*ao)+gloss*pow(max(dot(n,hv),0.),36.)*ao+rim*vec3(.17,.14,.1)*sky*ao;}
-  gl_FragColor=vec4(pow(clamp(col,0.,1.),vec3(.92)),1.);
-}`.replace(/float limb[\s\S]*?return d;}\n/, '');
+/** Draws the trainer and the kit with WebGL: lit skin and cloth, soft shadows, and steel that catches the light. */
+import eyeMap from '../assets/human/eye.jpg';
+import skinMap from '../assets/human/skin.jpg';
+import { PARTS } from '../assets/human/data';
+import { COUNT_V, heatOf, mats, pose, rest, shade, tris, uvs } from './human';
+import type { Scene } from './moves';
+import { add, cross, len, mul, norm, sub } from './rig';
+import type { Muscle, V3 } from './rig';
 
 export interface Camera { eye: V3; r: V3; u: V3; f: V3; zoom: [number, number]; spot: [number, number] }
 
@@ -148,138 +30,396 @@ export function frameCamera(points: V3[], yaw: number, pitch: number, aspect: nu
   return { eye: add(centre, mul(f, -dist)), r, u, f, zoom: [z * aspect, z], spot: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2] };
 }
 
+type M4 = Float32Array;
+const m4 = (a: M4, b: M4): M4 => {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o;
+};
+/** Columns: three directions with their sizes, then the place. */
+const place = (x: V3, y: V3, z: V3, at: V3): M4 => new Float32Array([...x, 0, ...y, 0, ...z, 0, ...at, 1]);
+const look = (eye: V3, r: V3, u: V3, f: V3): M4 => {
+  const d = (a: V3) => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]);
+  return new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, d(r), d(u), -d(f), 1]);
+};
+const lens = (zx: number, zy: number, n: number, f: number): M4 => new Float32Array([1 / zx, 0, 0, 0, 0, 1 / zy, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]);
+
+/* ---------------- shapes for the kit ---------------- */
+
+interface Shape { v: number[]; t: number[] }
+/** Spins an outline (radius, height, both in the shape's own units) round its axis. */
+const lathe = (line: [number, number][], n = 40): Shape => {
+  const v: number[] = [];
+  const t: number[] = [];
+  // Each step of the outline has its own points, so edges stay crisp.
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [r0, y0] = line[i];
+    const [r1, y1] = line[i + 1];
+    const l = Math.hypot(r1 - r0, y1 - y0) || 1;
+    const nr = (y1 - y0) / l;
+    const ny = -(r1 - r0) / l;
+    const at = v.length / 6;
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      v.push(r0 * c, y0, r0 * s, nr * c, ny, nr * s, r1 * c, y1, r1 * s, nr * c, ny, nr * s);
+      if (k < n) t.push(at + 2 * k, at + 2 * k + 1, at + 2 * k + 2, at + 2 * k + 2, at + 2 * k + 1, at + 2 * k + 3);
+    }
+  }
+  return { v, t };
+};
+const tube = (path: V3[], r: number, n = 14): Shape => {
+  const v: number[] = [];
+  const t: number[] = [];
+  path.forEach((p, i) => {
+    const d = norm(sub(path[Math.min(path.length - 1, i + 1)], path[Math.max(0, i - 1)]));
+    const a: V3 = [0, 0, 1];
+    const b = cross(d, a);
+    for (let k = 0; k < n; k++) {
+      const w = (k / n) * Math.PI * 2;
+      const q = add(mul(a, Math.cos(w)), mul(b, Math.sin(w)));
+      v.push(...add(p, mul(q, r)), ...q);
+      if (i + 1 < path.length) {
+        const k1 = (k + 1) % n;
+        t.push(i * n + k, (i + 1) * n + k, i * n + k1, i * n + k1, (i + 1) * n + k, (i + 1) * n + k1);
+      }
+    }
+  });
+  return { v, t };
+};
+const globe = (a = 28, b = 40): Shape => {
+  const v: number[] = [];
+  const t: number[] = [];
+  for (let i = 0; i <= a; i++)
+    for (let k = 0; k <= b; k++) {
+      const p = (i / a) * Math.PI;
+      const w = (k / b) * Math.PI * 2;
+      const q: V3 = [Math.sin(p) * Math.cos(w), -Math.cos(p), Math.sin(p) * Math.sin(w)];
+      v.push(...q, ...q);
+      if (i < a && k < b) {
+        const o = i * (b + 1) + k;
+        t.push(o, o + b + 1, o + 1, o + 1, o + b + 1, o + b + 2);
+      }
+    }
+  return { v, t };
+};
+/** A box of half size 1 with its faces separate. */
+const cube = (): Shape => {
+  const v: number[] = [];
+  const t: number[] = [];
+  ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as V3[]).forEach((n) => {
+    const a: V3 = n[0] ? [0, 1, 0] : [1, 0, 0];
+    const b = cross(n, a);
+    const at = v.length / 6;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, q]) => v.push(...add(add(n, mul(a, p)), mul(b, q)), ...n));
+    t.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  });
+  return { v, t };
+};
+const SHAPES: Record<'rod' | 'plate' | 'head' | 'ball' | 'handle' | 'cube' | 'floor', Shape> = {
+  rod: lathe([[0, 0], [0.86, 0], [1, 0.004], [1, 0.996], [0.86, 1], [0, 1]], 20),
+  // A bumper plate: raised rim, dished face, steel hub.
+  plate: lathe([[0.0, 0.06], [0.13, 0.06], [0.14, 0.2], [0.27, 0.2], [0.3, 0.3], [0.7, 0.3], [0.78, 0.06], [0.95, 0.02], [1, 0.16], [1, 0.84], [0.95, 0.98], [0.78, 0.94], [0.7, 0.7], [0.3, 0.7], [0.27, 0.8], [0.14, 0.8], [0.13, 0.94], [0, 0.94]], 56),
+  head: lathe([[0, 0], [0.8, 0], [0.96, 0.1], [1, 0.26], [1, 0.74], [0.96, 0.9], [0.8, 1], [0, 1]], 36),
+  ball: globe(),
+  handle: tube([[-0.056, 0.105, 0], [-0.062, 0.07, 0], [-0.062, 0.04, 0], [-0.055, 0.017, 0], [-0.04, 0.003, 0], [-0.02, -0.001, 0], [0, -0.002, 0], [0.02, -0.001, 0], [0.04, 0.003, 0], [0.055, 0.017, 0], [0.062, 0.04, 0], [0.062, 0.07, 0], [0.056, 0.105, 0]], 0.0155),
+  cube: cube(),
+  floor: { v: [-9, 0, -9, 0, 1, 0, 9, 0, -9, 0, 1, 0, 9, 0, 9, 0, 1, 0, -9, 0, 9, 0, 1, 0], t: [0, 2, 1, 0, 3, 2] }
+};
+type Kind = keyof typeof SHAPES;
+
+/* ---------------- shaders ---------------- */
+
+const DEPTH_V = 'attribute vec3 p;uniform mat4 M,P;void main(){gl_Position=P*M*vec4(p,1.);}';
+const DEPTH_F = 'precision mediump float;void main(){gl_FragColor=vec4(1.);}';
+const VS = `attribute vec3 p,n;attribute vec2 uv;attribute vec4 a;uniform mat4 M,V,L;varying vec3 w,nn;varying vec2 t;varying vec4 q;varying vec4 s;varying vec3 r0;attribute vec3 r;
+void main(){vec4 x=M*vec4(p,1.);w=x.xyz;nn=mat3(M[0].xyz/dot(M[0].xyz,M[0].xyz),M[1].xyz/dot(M[1].xyz,M[1].xyz),M[2].xyz/dot(M[2].xyz,M[2].xyz))*n;t=uv;q=a;r0=r;s=L*x;gl_Position=V*x;}`;
+const FS = `#extension GL_OES_standard_derivatives : enable
+precision highp float;
+varying vec3 w,nn,r0;varying vec2 t;varying vec4 q;varying vec4 s;
+uniform sampler2D skin,eye,sh;uniform vec3 cam,tone;uniform vec4 look;uniform vec2 spot;uniform float kind,ready,shOn;
+float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float tap(vec2 u,float z){return step(z,texture2D(sh,u).r);}
+float shadow(vec3 n,vec3 l){if(shOn<.5)return 1.;vec3 c=s.xyz/s.w*.5+.5;if(c.x<0.||c.y<0.||c.x>1.||c.y>1.)return 1.;float z=c.z-.0016-.004*(1.-max(dot(n,l),0.));float a=hash(vec3(gl_FragCoord.xy,1.))*6.283;mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));float r=0.;
+  for(int i=0;i<12;i++){float k=(float(i)+.5)/12.;float g=float(i)*2.39996;r+=tap(c.xy+R*vec2(cos(g),sin(g))*sqrt(k)*.0052,z);}return r/12.;}
+vec3 bump(vec3 n,float h,float k){vec3 dx=dFdx(w),dy=dFdy(w);vec3 a=cross(dy,n),b=cross(n,dx);float d=dot(dx,a);vec3 g=(dFdx(h)*a+dFdy(h)*b)*sign(d);return normalize(abs(d)*n-k*g);}
+/* Studio lights for the steel to mirror: a softbox above, a strip each side, dark floor. */
+vec3 room(vec3 r){float up=smoothstep(-.1,1.,r.y);vec3 c=mix(vec3(.022,.019,.017),vec3(.10,.10,.11),up);c+=vec3(1.5,1.42,1.3)*smoothstep(.72,.9,dot(r,normalize(vec3(.35,.95,.55))));c+=vec3(.55,.36,.16)*smoothstep(.80,.95,dot(r,normalize(vec3(-.8,.25,-.55))));c+=vec3(.35,.38,.42)*smoothstep(.82,.96,dot(r,normalize(vec3(.3,.2,.93))));return c;}
+float ggx(float nh,float a){float d=nh*nh*(a*a-1.)+1.;return a*a/(3.1416*d*d);}
+void main(){
+  vec3 n=normalize(nn),v=normalize(cam-w);if(!gl_FrontFacing&&kind<1.5)n=-n;
+  vec3 key=normalize(vec3(.42,.86,.62)),rim=normalize(vec3(-.75,.45,-.55)),fil=normalize(vec3(.2,.15,.95));
+  vec3 base;float rough=.55,f0=.03,ao=1.,wrap=.0,metal=0.;vec3 glow=vec3(0.);
+  if(kind<.5){float m=q.x*255.;ao=q.y;float heat=q.z;
+    if(m<.5){base=pow(texture2D(skin,vec2(t.x,1.-t.y)).rgb,vec3(2.2));if(ready<.5)base=vec3(.40,.23,.155);wrap=.32;rough=.46;f0=.028;n=bump(n,noise(r0*900.)+.6*noise(r0*2100.),.00011);}
+    else if(m<1.5){float f=noise(r0*vec3(14.,6.,14.))+.5*noise(r0*vec3(30.,13.,30.));n=bump(n,f,.0035);float knit=sin(r0.y*2600.)*sin((r0.x+r0.z)*2600.);base=vec3(.215,.22,.23)*(.95+.05*knit);rough=.92;f0=.02;wrap=.12;}
+    else if(m<2.5){float f=noise(r0*vec3(18.,5.,18.));n=bump(n,f,.005);base=vec3(.018,.018,.021);rough=.8;wrap=.05;float hem=smoothstep(.0,.004,abs(abs(r0.z)-.1)-.0);if(r0.y<.706&&r0.y>.7)base=vec3(.0);}
+    else if(m<3.5){float y=r0.y;base=vec3(.022,.022,.025);rough=.62;float mesh=noise(r0*vec3(420.));base*=.8+.5*mesh;if(y<.027){base=vec3(.78,.76,.72);rough=.55;}else if(y<.0325)base=vec3(.80,.36,.03);
+      float x=t.x;if(y>.058&&x>.38&&x<.70&&n.y>.35){float l=abs(fract(x*17.)-.5);if(l<.2){base=vec3(.72);rough=.8;}}if(t.y>.86)base=vec3(.028);}
+    else if(m<5.5){base=pow(texture2D(eye,vec2(t.x,1.-t.y)).rgb,vec3(2.2));if(ready<.5)base=vec3(.6);rough=.12;f0=.05;wrap=.2;ao*=.75;}
+    else{float layer=t.x,edge=t.y;vec3 c=r0*vec3(1.)*1000.;float strand=hash(floor(c*1.15));if(strand<.18+layer*.62||edge<.16+layer*.62*(.25+strand))discard;base=mix(vec3(.008,.0055,.004),vec3(.036,.023,.015),layer);rough=.88;f0=.02;wrap=.25;ao=mix(.35,1.,layer);}
+    if(heat>.02&&m<2.5){float h=smoothstep(.12,.85,heat);vec3 hot=vec3(.95,.38,.015);base=mix(base,mix(hot,hot*(base/(dot(base,vec3(.33))+.02)),.45),h*(m<.5?.34:.42));glow=hot*h*.03;}
+  }else if(kind<1.5){base=tone;rough=look.x;metal=look.y;f0=mix(.04,1.,metal);if(look.z>.5){float g=noise(w*vec3(260.));n=bump(n,g,.0006);base*=.85+.3*g;}}
+  else{float d=length((w.xz-spot)*vec2(.62,.8));float g=noise(w*vec3(60.,1.,60.))*.5+noise(w*vec3(240.,1.,240.))*.5;base=vec3(.050,.045,.042)*(.75+.5*g);rough=.55+.25*g;float pool=smoothstep(2.1,.1,d);float sd=shadow(n,key);
+    vec3 c=base*(.10+1.45*sd*max(dot(n,key),0.))*pool*vec3(1.,.93,.84);vec3 rr=reflect(-v,n);c+=room(rr)*(.02+.16*pow(1.-max(dot(n,v),0.),4.))*pool*.55*(.35+.65*sd);
+    c=mix(vec3(.0024),c,clamp(pool*1.15,0.,1.));c=c*1.25;c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);return;}
+  float nv=max(dot(n,v),.02);float sd=shadow(n,key);
+  float d0=dot(n,key);vec3 dif=vec3(max(d0,0.));if(wrap>0.){vec3 wr=vec3(wrap,wrap*.38,wrap*.22);dif=clamp((vec3(d0)+wr)/((1.+wr)*(1.+wr)),0.,1.);}
+  vec3 lit=dif*sd*vec3(3.0,2.78,2.48);
+  lit+=max(dot(n,rim)+wrap*.4,0.)*vec3(.62,.44,.26)*ao;lit+=max(dot(n,fil)*.7+.3,0.)*vec3(.36,.38,.42)*ao;
+  lit+=mix(vec3(.10,.075,.06),vec3(.34,.34,.36),n.y*.5+.5)*ao*ao;
+  vec3 F0=mix(vec3(f0),base,metal);float fr=pow(1.-nv,5.);vec3 F=F0+(1.-F0)*fr*(1.-rough)*.7;
+  vec3 h=normalize(key+v);float a=rough*rough;float sp=ggx(max(dot(n,h),0.),a)*.25/(max(d0,.1)*.5+.5)*max(d0,0.);vec3 spec=F*min(sp,6.)*sd*vec3(3.0,2.8,2.5);
+  if(kind<.5&&wrap>.3){float s2=ggx(max(dot(n,h),0.),.12)*.02*max(d0,0.);spec+=vec3(s2)*sd;}
+  vec3 h2=normalize(rim+v);spec+=F*min(ggx(max(dot(n,h2),0.),a)*.25,4.)*max(dot(n,rim),0.)*vec3(.9,.62,.34)*ao;
+  spec+=F*room(reflect(-v,n))*mix(.9,.25,rough)*ao*(1.+metal*1.6);
+  vec3 c=base*(1.-metal)*lit*.42+spec+glow;
+  c*=1.05;c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);
+}`;
+
+const SHADOW = 1024;
+const KEY: V3 = norm([0.42, 0.86, 0.62]);
+/** Colour, roughness, metal, grain for each kind of kit. */
+const FINISH: [V3, number, number, number][] = [[[0.03, 0.03, 0.033], 0.5, 0, 1], [[0.66, 0.67, 0.69], 0.34, 0.72, 0], [[0.75, 0.33, 0.02], 0.34, 0, 0], [[0.03, 0.028, 0.027], 0.55, 0, 1], [[0.10, 0.10, 0.105], 0.42, 0.5, 0]];
+interface Item { kind: Kind; m: M4; tone: number }
+
 export class Stage {
   private gl: WebGLRenderingContext;
   private at: Record<string, WebGLUniformLocation | null> = {};
-  private prog: WebGLProgram;
+  private main: WebGLProgram;
+  private depth: WebGLProgram;
+  private shapes = {} as Record<Kind, { v: WebGLBuffer; t: WebGLBuffer; n: number }>;
+  private skinBuf: WebGLBuffer;
+  private fixed: WebGLBuffer;
+  private restBuf: WebGLBuffer;
+  private index: WebGLBuffer;
+  private buf = new Float32Array(COUNT_V * 6);
+  private map: { fb: WebGLFramebuffer; tex: WebGLTexture } | null = null;
+  private tex: WebGLTexture[] = [];
+  private lit = '?';
+  /** Goes up as each picture arrives, so a still view knows to redraw. */
+  ready = 0;
 
   /** Throws if the browser has no WebGL. */
   constructor(private canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
     if (!gl) throw new Error('no webgl');
     this.gl = gl;
+    if (!gl.getExtension('OES_standard_derivatives')) throw new Error('old webgl');
     const make = (type: number, src: string) => {
-      const s = gl.createShader(type) as WebGLShader;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
-      return s;
+      const x = gl.createShader(type) as WebGLShader;
+      gl.shaderSource(x, src);
+      gl.compileShader(x);
+      if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x) ?? 'shader');
+      return x;
     };
-    this.prog = gl.createProgram() as WebGLProgram;
-    gl.attachShader(this.prog, make(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(this.prog, make(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(this.prog);
-    if (!gl.getProgramParameter(this.prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(this.prog) ?? 'link');
-    gl.useProgram(this.prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const p = gl.getAttribLocation(this.prog, 'p');
-    gl.enableVertexAttribArray(p);
-    gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+    const link = (v: string, f: string) => {
+      const p = gl.createProgram() as WebGLProgram;
+      gl.attachShader(p, make(gl.VERTEX_SHADER, v));
+      gl.attachShader(p, make(gl.FRAGMENT_SHADER, f));
+      ['p', 'n', 'uv', 'a', 'r'].forEach((x, i) => gl.bindAttribLocation(p, i, x));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link');
+      return p;
+    };
+    this.main = link(VS, FS);
+    this.depth = link(DEPTH_V, DEPTH_F);
+    const fill = (kind: number, data: BufferSource) => {
+      const b = gl.createBuffer() as WebGLBuffer;
+      gl.bindBuffer(kind, b);
+      gl.bufferData(kind, data, gl.STATIC_DRAW);
+      return b;
+    };
+    (Object.keys(SHAPES) as Kind[]).forEach((k) => {
+      this.shapes[k] = { v: fill(gl.ARRAY_BUFFER, new Float32Array(SHAPES[k].v)), t: fill(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(SHAPES[k].t)), n: SHAPES[k].t.length };
+    });
+    this.skinBuf = gl.createBuffer() as WebGLBuffer;
+    this.fixed = gl.createBuffer() as WebGLBuffer;
+    this.restBuf = fill(gl.ARRAY_BUFFER, rest);
+    this.index = fill(gl.ELEMENT_ARRAY_BUFFER, tris);
+    if (gl.getExtension('WEBGL_depth_texture')) {
+      const tex = gl.createTexture() as WebGLTexture;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT, SHADOW, SHADOW, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      this.smooth(gl.NEAREST, false);
+      const colour = gl.createTexture() as WebGLTexture;
+      gl.bindTexture(gl.TEXTURE_2D, colour);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SHADOW, SHADOW, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      this.smooth(gl.NEAREST, false);
+      const fb = gl.createFramebuffer() as WebGLFramebuffer;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colour, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) this.map = { fb, tex };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    [skinMap, eyeMap].forEach((src, i) => {
+      const tex = gl.createTexture() as WebGLTexture;
+      this.tex[i] = tex;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([184, 130, 104]));
+      const img = new Image();
+      img.onload = () => {
+        if (gl.isContextLost()) return;
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        this.smooth(gl.LINEAR, true);
+        this.ready++;
+      };
+      img.src = src;
+    });
+    gl.enable(gl.DEPTH_TEST);
+  }
+
+  private smooth(f: number, mip: boolean): void {
+    const gl = this.gl;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   private u(name: string): WebGLUniformLocation | null {
-    if (!(name in this.at)) this.at[name] = this.gl.getUniformLocation(this.prog, name);
+    if (!(name in this.at)) this.at[name] = this.gl.getUniformLocation(this.main, name);
     return this.at[name];
   }
 
-  draw(body: Cone[], gear: Gear, cam: Camera, o: Body): void {
+  /** Which points light up; only sent again when the muscles change. */
+  private paint(m: Muscle[]): void {
+    const key = m.join();
+    if (key === this.lit) return;
+    this.lit = key;
+    const heat = heatOf(m);
+    const b = new ArrayBuffer(COUNT_V * 12);
+    const f = new Float32Array(b);
+    const c = new Uint8Array(b);
+    for (let i = 0; i < COUNT_V; i++) {
+      f[3 * i] = uvs[2 * i];
+      f[3 * i + 1] = uvs[2 * i + 1];
+      c[12 * i + 8] = mats[i];
+      c[12 * i + 9] = shade[i];
+      c[12 * i + 10] = heat[i];
+    }
     const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    const v4 = (name: string, rows: number[][]) => gl.uniform4fv(this.u(`${name}[0]`), new Float32Array(rows.flat()));
-    v4('A', body.map((c) => [...c.a, c.r]));
-    // The working-muscle flag travels with the second radius: 2 is added when it is lit.
-    v4('B', body.map((c) => [...c.b, c.s + (c.heat >= 1 ? 2 : 0)]));
-    const ball = (list: { a: V3; b: V3; r: number }[]): number[] => {
-      const pts = list.flatMap((c) => [c.a, c.b]);
-      const lo: V3 = [0, 1, 2].map((i) => Math.min(...pts.map((q) => q[i]))) as V3;
-      const hi: V3 = [0, 1, 2].map((i) => Math.max(...pts.map((q) => q[i]))) as V3;
-      const c = mix(lo, hi, 0.5);
-      const r = Math.max(...list.map((q) => Math.max(Math.hypot(...sub(q.a, c)), Math.hypot(...sub(q.b, c))) + q.r));
-      return [...c, r];
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.fixed);
+    gl.bufferData(gl.ARRAY_BUFFER, b, gl.STATIC_DRAW);
+  }
+
+  private kit(g: Scene['gear']): Item[] {
+    const out: Item[] = [];
+    const along = (a: V3, b: V3, r: number): M4 => {
+      const d = sub(b, a);
+      const y = norm(d);
+      const x = norm(cross(y, Math.abs(y[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      return place(mul(x, r), d, mul(cross(x, y), r), a);
     };
-    const v3 = (name: string, v: number[]) => gl.uniform3fv(this.u(name), new Float32Array(v));
-    v3('HP', o.head);
-    v3('HU', o.hUp);
-    v3('HF', o.hFwd);
-    v3('PP', o.pelvis);
-    v3('PU', o.pUp);
-    v3('PF', o.pFwd);
-    v3('SU[0]', o.soleUp.flat());
-    // Each hand closes round the bar, handle or bell it is on; with nothing there it stays open.
-    const hands = o.grip.map((g, i) => {
-      const along = norm(sub(g, o.wr[i]));
-      let axis: V3 | null = null;
-      let best = 0.05;
-      gear.rods.forEach((r) => {
-        const d = sub(r.b, r.a);
-        const l = Math.hypot(...d) || 1e-4;
-        const k = Math.min(1, Math.max(0, ((g[0] - r.a[0]) * d[0] + (g[1] - r.a[1]) * d[1] + (g[2] - r.a[2]) * d[2]) / (l * l)));
-        const far = Math.hypot(...sub(g, add(r.a, mul(d, k))));
-        if (far < best && l > 0.05) {
-          best = far;
-          axis = norm(d);
-        }
-      });
-      gear.bells.forEach((b) => {
-        if (Math.hypot(...sub(g, b.g)) < 0.09) axis = b.n;
-      });
-      const floor = !axis && g[1] < 0.09 && o.wr[i][1] - g[1] > 0.04;
-      const dir: V3 = floor ? norm([o.up[0], 0, o.up[2]]) : along;
-      let x: V3 = axis ?? (floor ? cross(dir, [0, 1, 0]) : sub(o.el[i], o.sh[i]));
-      x = sub(x, mul(dir, x[0] * dir[0] + x[1] * dir[1] + x[2] * dir[2]));
-      if (Math.hypot(...x) < 0.12) x = cross(dir, o.up);
-      if (Math.hypot(...x) < 0.05) x = cross(dir, o.fwd);
-      x = norm(x);
-      let n: V3 = cross(x, dir);
-      // Palms face in towards the body, or down to the floor.
-      const inward: V3 = floor ? [0, -1, 0] : sub(o.waist, g);
-      if (n[0] * inward[0] + n[1] * inward[1] + n[2] * inward[2] > 0) {
-        n = mul(n, -1);
-        x = mul(x, -1);
-      }
-      return { at: [...(floor ? add(g, [0, -0.008, 0]) : g), axis ? 1 : 0], x, n };
+    g.rods.forEach((r) => len(sub(r.b, r.a)) > 1e-3 && out.push({ kind: 'rod', m: along(r.a, r.b, r.r), tone: r.tone }));
+    g.discs.forEach((d) => out.push({ kind: d.r > 0.1 ? 'plate' : 'head', m: along(d.a, d.b, d.r), tone: d.tone }));
+    g.boxes.forEach((b) => {
+      const t = (b.rot * Math.PI) / 180;
+      const x: V3 = [Math.cos(t), Math.sin(t), 0];
+      const y: V3 = [-Math.sin(t), Math.cos(t), 0];
+      out.push({ kind: 'cube', m: place(mul(x, b.h[0]), mul(y, b.h[1]), [0, 0, b.h[2]], b.c), tone: b.tone });
     });
-    v4('HG', hands.map((h) => h.at));
-    v3('HX[0]', hands.flatMap((h) => h.x));
-    v3('HN[0]', hands.flatMap((h) => h.n));
-    v4('S', [[0, 16], [16, 22], [22, 28], [28, 34], [34, 40]].map(([a, b]) => ball(body.slice(a, b))));
-    const rods = gear.rods.slice(0, 18);
-    const discs = gear.discs.slice(0, 8);
-    const boxes = gear.boxes.slice(0, 6);
-    if (rods.length) {
-      v4('RA', rods.map((r) => [...r.a, r.r]));
-      v4('RB', rods.map((r) => [...r.b, r.tone]));
+    g.bells.forEach((b) => {
+      const z = cross(b.n, b.d);
+      out.push({ kind: 'handle', m: place(b.n, b.d, z, b.g), tone: 4 });
+      out.push({ kind: 'ball', m: place(mul(b.n, 0.098), mul(b.d, 0.093), mul(z, 0.098), add(b.g, mul(b.d, 0.166))), tone: 2 });
+    });
+    return out;
+  }
+
+  draw(s: Scene, cam: Camera): void {
+    const gl = this.gl;
+    this.paint(s.m);
+    pose(s.body, s.gear, s.under, this.buf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skinBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.buf, gl.DYNAMIC_DRAW);
+    const items = this.kit(s.gear);
+    const one = place([1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]);
+    const link = (i: number, b: WebGLBuffer, n: number, type: number, norma: boolean, stride: number, off: number) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, n, type, norma, stride, off);
+    };
+    // Sunlight-style shadow map around the figure.
+    const mid: V3 = [cam.spot[0], 0.8, cam.spot[1]];
+    const lr = norm(cross([0, 1, 0], KEY));
+    const lu = cross(KEY, lr);
+    const lv = look(add(mid, mul(KEY, 4)), lr, lu, mul(KEY, -1));
+    const w = 1.75;
+    const lp = new Float32Array([1 / w, 0, 0, 0, 0, 1 / w, 0, 0, 0, 0, -2 / 7, 0, 0, 0, -(0.5 + 7.5) / 7, 1]);
+    const light = m4(lp, lv);
+    const people = PARTS.eye[0] + PARTS.eye[1];
+    if (this.map) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.map.fb);
+      gl.viewport(0, 0, SHADOW, SHADOW);
+      gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.depth);
+      [1, 2, 3, 4].forEach((i) => gl.disableVertexAttribArray(i));
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.depth, 'P'), false, light);
+      const M = gl.getUniformLocation(this.depth, 'M');
+      gl.uniformMatrix4fv(M, false, one);
+      link(0, this.skinBuf, 3, gl.FLOAT, false, 24, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
+      gl.drawElements(gl.TRIANGLES, people, gl.UNSIGNED_SHORT, 0);
+      items.forEach((x) => {
+        const q = this.shapes[x.kind];
+        gl.uniformMatrix4fv(M, false, x.m);
+        link(0, q.v, 3, gl.FLOAT, false, 24, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, q.t);
+        gl.drawElements(gl.TRIANGLES, q.n, gl.UNSIGNED_SHORT, 0);
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    if (discs.length) {
-      v4('DA', discs.map((r) => [...r.a, r.r]));
-      v4('DB', discs.map((r) => [...r.b, r.tone]));
-    }
-    if (boxes.length) {
-      v4('XC', boxes.map((r) => [...r.c, r.tone]));
-      v4('XH', boxes.map((r) => [...r.h, 0]));
-      gl.uniform2fv(this.u('XR[0]'), new Float32Array(boxes.flatMap((r) => [Math.cos((r.rot * Math.PI) / 180), -Math.sin((r.rot * Math.PI) / 180)])));
-    }
-    gl.uniform1i(this.u('nR'), rods.length);
-    gl.uniform1i(this.u('nD'), discs.length);
-    gl.uniform1i(this.u('nX'), boxes.length);
-    const none = { g: [0, 0, 0] as V3, d: [0, -1, 0] as V3, n: [0, 0, 1] as V3 };
-    const bells = [gear.bells[0], gear.bells[1]];
-    v4('KG', bells.map((b) => [...(b ?? none).g, b ? 1 : 0]));
-    gl.uniform3fv(this.u('KD[0]'), new Float32Array(bells.flatMap((b) => (b ?? none).d)));
-    gl.uniform3fv(this.u('KN[0]'), new Float32Array(bells.flatMap((b) => (b ?? none).n)));
-    const every = [
-      ...rods, ...discs, ...boxes.map((b) => ({ a: b.c, b: b.c, r: Math.hypot(...b.h) })), ...gear.bells.map((b) => ({ a: b.g, b: add(b.g, mul(b.d, 0.17)), r: 0.11 }))
-    ];
-    gl.uniform4fv(this.u('GB'), new Float32Array(every.length ? ball(every) : [0, -50, 0, 0]));
-    gl.uniform3fv(this.u('eye'), new Float32Array(cam.eye));
-    gl.uniform3fv(this.u('cr'), new Float32Array(cam.r));
-    gl.uniform3fv(this.u('cu'), new Float32Array(cam.u));
-    gl.uniform3fv(this.u('cf'), new Float32Array(cam.f));
-    gl.uniform2fv(this.u('zoom'), new Float32Array(cam.zoom));
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(0.031, 0.031, 0.031, 1);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.main);
+    gl.uniformMatrix4fv(this.u('V'), false, m4(lens(cam.zoom[0], cam.zoom[1], 1.5, 16), look(cam.eye, cam.r, cam.u, cam.f)));
+    gl.uniformMatrix4fv(this.u('L'), false, light);
+    gl.uniform3fv(this.u('cam'), new Float32Array(cam.eye));
     gl.uniform2fv(this.u('spot'), new Float32Array(cam.spot));
-    gl.uniform1f(this.u('px'), (cam.zoom[1] * 2) / this.canvas.height);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.uniform1f(this.u('ready'), this.ready);
+    gl.uniform1f(this.u('shOn'), this.map ? 1 : 0);
+    [this.tex[0], this.tex[1], this.map?.tex ?? this.tex[1]].forEach((x, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, x);
+      gl.uniform1i(this.u(['skin', 'eye', 'sh'][i]), i);
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    // The trainer
+    gl.uniform1f(this.u('kind'), 0);
+    gl.uniformMatrix4fv(this.u('M'), false, one);
+    link(0, this.skinBuf, 3, gl.FLOAT, false, 24, 0);
+    link(1, this.skinBuf, 3, gl.FLOAT, false, 24, 12);
+    link(2, this.fixed, 2, gl.FLOAT, false, 12, 0);
+    link(3, this.fixed, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+    link(4, this.restBuf, 3, gl.FLOAT, false, 12, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
+    gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_SHORT, 0);
+    // The kit and the floor
+    [2, 3, 4].forEach((i) => gl.disableVertexAttribArray(i));
+    const shape = (k: Kind, m: M4) => {
+      const q = this.shapes[k];
+      gl.uniformMatrix4fv(this.u('M'), false, m);
+      link(0, q.v, 3, gl.FLOAT, false, 24, 0);
+      link(1, q.v, 3, gl.FLOAT, false, 24, 12);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, q.t);
+      gl.drawElements(gl.TRIANGLES, q.n, gl.UNSIGNED_SHORT, 0);
+    };
+    gl.uniform1f(this.u('kind'), 1);
+    items.forEach((x) => {
+      const [c, r, m, g] = FINISH[x.tone];
+      gl.uniform3fv(this.u('tone'), new Float32Array(c));
+      gl.uniform4f(this.u('look'), r, m, g, 0);
+      shape(x.kind, x.m);
+    });
+    gl.uniform1f(this.u('kind'), 2);
+    shape('floor', one);
   }
 
   close(): void {

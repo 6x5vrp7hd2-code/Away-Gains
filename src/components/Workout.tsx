@@ -37,7 +37,8 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
   const [rest, setRest] = useState<{ until: number; total: number; next: string } | null>(null);
   const [finished, setFinished] = useState(log.done);
   const [short, setShort] = useState(false);
-  const [video, setVideo] = useState('');
+  // The first exercise's video is already open.
+  const [video, setVideo] = useState(() => (log.done ? '' : (moves.find((m) => (log.sets[m.name] ?? []).filter(isLogged).length < m.sets) ?? moves[0])?.name ?? ''));
   const [page, setPage] = useState<{ kind: 'info' | 'swap'; i: number } | null>(null);
   /** What has been typed but not ticked, by exercise and set. */
   const [draft, setDraft] = useState<Record<string, Partial<SetEntry>>>({});
@@ -247,10 +248,11 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
                   </tbody>
                 </table>
                 <div className="mt-2 flex flex-wrap gap-x-1 text-sm font-semibold text-dim">
+                  <button type="button" onClick={() => setVideo(video === m.name ? '' : m.name)} className="min-h-[44px] px-2 text-amber hover:text-white">{video === m.name ? 'Hide video' : 'Watch video'}</button>
                   {rows(m) < 10 && <button type="button" onClick={() => onLog({ ...log, extra: { ...log.extra, [m.name]: extra(m) + 1 } })} className="min-h-[44px] px-2 hover:text-white">+ Add set</button>}
                   {extra(m) > 0 && !isLogged(setsOf(m)[rows(m) - 1]) && <button type="button" onClick={() => onLog({ ...log, extra: { ...log.extra, [m.name]: extra(m) - 1 } })} className="min-h-[44px] px-2 hover:text-white">Remove set</button>}
                   <button type="button" onClick={() => setPage({ kind: 'swap', i })} className="min-h-[44px] px-2 hover:text-white">Swap</button>
-                  <button type="button" onClick={() => { setVideo(''); setPage({ kind: 'info', i }); }} className="min-h-[44px] px-2 hover:text-white">Records and note</button>
+                  <button type="button" onClick={() => { setVideo(''); setPage({ kind: 'info', i }); }} className="min-h-[44px] px-2 hover:text-white">Records</button>
                 </div>
               </li>
             );

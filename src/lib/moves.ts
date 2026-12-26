@@ -1073,10 +1073,13 @@ export function moment(f: Film, ms: number): Moment {
   return { ...f.steps[0], k: 0 };
 }
 
-export interface Scene { body: Body; cones: Cone[]; gear: Gear }
+/** Lifts done with the palms facing up. */
+const UNDER = new Set(Object.entries(MOVES).filter(([n]) => /Curl|Chin-Up/.test(n) && !/Hammer|Leg|Hamstring/.test(n)).map(([, m]) => m));
+
+export interface Scene { body: Body; cones: Cone[]; gear: Gear; m: Muscle[]; /** Palms-up grip. */ under: boolean }
 export const sceneAt = (m: Move, a: Shot, b: Shot, k: number): Scene => {
   const body = solve(a, b, k);
-  return { body, cones: shapes(body, m.m), gear: gearFor(b.held ?? m.held ?? [], m.set, body) };
+  return { body, cones: shapes(body, m.m), gear: gearFor(b.held ?? m.held ?? [], m.set, body), m: m.m, under: UNDER.has(m) };
 };
 
 /** Every point the camera needs to keep in view over these moves. */
