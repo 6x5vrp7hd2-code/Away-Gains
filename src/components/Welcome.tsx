@@ -37,10 +37,10 @@ export function Welcome({ onStart, importer, profile }: { onStart: () => void; i
           <Wordmark className="h-[15px]" />
         </header>
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pb-7 pt-5 sm:px-8 md:justify-center md:pb-24 md:pt-0">
-          <h1 className="display text-[clamp(2.2rem,11.2vw,3.1rem)] sm:text-6xl md:text-[2.6rem] lg:text-[3.2rem] xl:text-[3.5rem]">
-            <span className="block">The 70-day</span> <span className="block">training and</span> <span className="block">meal plan.</span>
+          <h1 className="display text-[clamp(2.5rem,13.4vw,3.9rem)] sm:text-7xl md:text-[2.9rem] lg:text-[3.7rem] xl:text-[4.2rem]">
+            No excuses.
           </h1>
-          <p className="mt-5 max-w-sm text-lg text-white/80 lg:text-xl">Workouts and meals matched to your body, your goal and your equipment.</p>
+          <p className="mt-5 max-w-sm text-lg text-white/80 lg:text-xl">The 70-day training and meal plan, matched to your body, your goal and your equipment.</p>
           <div className="mt-auto md:mt-9">{start}</div>
         </div>
       </section>
