@@ -1,6 +1,6 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
 import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
-import { kbCircuit } from '../data/equipmentMap';
+import { kbSession } from '../data/equipmentMap';
 import { FOODS, MENUS } from '../data/menus';
 import type { Aisle, FoodId, MealSlot, MenuId, Scale } from '../data/menus';
 
@@ -24,7 +24,7 @@ export interface UserProfile {
   /** Home plan: HH:MM. */
   wakeTime: string;
   trainTime: string;
-  /** Two 30-minute kettlebell circuits a week, where there are kettlebells. */
+  /** Two kettlebell sessions of 20 to 30 minutes a week, where there are kettlebells. */
   kbCircuits: boolean;
   cateringMode: CateringMode;
   weightKg: number;
@@ -202,7 +202,7 @@ export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining'>
 /**
  * Daily energy = resting (Mifflin-St Jeor) x 1.25 + steps + lifting, then a deficit or surplus.
  * Steps cost 0.00048 kcal per kg each. A one-hour lifting session costs 2.5 kcal per kg above rest,
- * and the two 30-minute kettlebell circuits a week add about 1 kcal per kg a day on average,
+ * and the two 20 to 30-minute kettlebell sessions a week add about 1 kcal per kg a day on average,
  * averaged over the block so the target is the same every shift day.
  * The deficit never exceeds 20% of daily energy (25% for faster fat loss).
  */
@@ -616,7 +616,7 @@ export interface PlanStep {
   at: number;
   title: string;
   kind: 'wake' | 'meal' | 'workout' | 'kb' | 'walk' | 'bed';
-  /** Movements of a kettlebell circuit. */
+  /** Movements of a kettlebell session. */
   moves?: string[];
   lines: string[];
   meal?: ScaledMeal;
@@ -708,16 +708,18 @@ export function dailyPlan(
   });
 
   if (day.kb != null && m.kb != null) {
-    const moves = kbCircuit(day.kb);
+    const session = kbSession(day.kb);
     out.push({
       time: clock(m.kb),
       at: rel(m.kb),
-      title: 'Kettlebell circuit',
+      title: `Kettlebells: ${session.name.toLowerCase()}`,
       kind: 'kb',
-      moves,
+      moves: session.moves,
       lines: [
-        '30 minutes non-stop: 5 movements, 50 seconds each with 10 seconds to switch. 6 rounds.',
-        home ? 'Pick a bell you could swing 20 times. Drink water before and after.' : 'Pick a bell you could swing 20 times. Drink water first; eat breakfast after.'
+        `${session.minutes} minutes. Warm up for a few minutes first.`,
+        ...session.how,
+        session.bell,
+        home ? 'Drink water before and after.' : 'Drink water first; eat breakfast after.'
       ]
     });
   }

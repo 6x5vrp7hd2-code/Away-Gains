@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { GALLEY_FOOD_DATABASE, KB_CUES, WORKOUT_TEMPLATES, kbCircuit } from './data/equipmentMap';
-import type { EquipmentItem, SessionId } from './data/equipmentMap';
+import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES, kbSession } from './data/equipmentMap';
+import type { EquipmentItem, KbSession, SessionId } from './data/equipmentMap';
 import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
-import { FormFigure, Icon, hasPose } from './components/Art';
-import { MoveDemo, hasDemo } from './components/MoveDemo';
+import { Icon } from './components/Art';
+import { MoveDemo, hasDemo, stepsFor } from './components/MoveDemo';
 import type { IconName } from './components/Art';
 import { BookletPage, BookletSheet, PAGES_PER_VOLUME, PrintableBooklet, SIDES } from './components/Booklet';
 import type { BookletProps, Volume } from './components/Booklet';
@@ -632,15 +632,23 @@ function WatchHow({ name, cue }: { name: string; cue?: string }) {
       </button>
       {open && (
         <div role="dialog" aria-modal="true" aria-label={`How to do ${name}`} className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded bg-plate p-4">
+          <div className="max-h-[92svh] w-full max-w-md overflow-y-auto rounded bg-plate p-4">
             <div className="mb-3 flex items-start justify-between gap-3">
               <h3 className="display text-2xl leading-tight">{name}</h3>
               <button type="button" onClick={() => setOpen(false)} className="min-h-[44px] shrink-0 rounded bg-raised px-4 font-semibold hover:bg-rail">
                 Close
               </button>
             </div>
-            <MoveDemo name={name} className="w-full rounded" />
-            {cue && <p className="mt-3 text-dim">{cue}</p>}
+            <MoveDemo name={name} className="w-full" hint />
+            {stepsFor(name).length > 0 ? (
+              <ol className="mt-3 list-decimal space-y-1 pl-5 text-dim">
+                {stepsFor(name).map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
+            ) : (
+              cue && <p className="mt-3 text-dim">{cue}</p>
+            )}
           </div>
         </div>
       )}
@@ -648,40 +656,58 @@ function WatchHow({ name, cue }: { name: string; cue?: string }) {
   );
 }
 
-/** 30 minutes non-stop: 5 movements x 6 rounds, 50 seconds work and 10 seconds to switch. */
-function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: boolean; onDone: () => void; onClose: () => void }) {
-  const WORK = 50;
-  const SWITCH = 10;
-  const ROUNDS = 6;
-  const slots = moves.length * ROUNDS;
+/** The movements of a session, each with its demo. */
+function KbMoves({ moves }: { moves: string[] }) {
+  return (
+    <ul className="space-y-2">
+      {moves.map((m) => (
+        <li key={m} className="rounded bg-raised p-3">
+          <p className="font-semibold">{m.replace('Kettlebell ', '')}</p>
+          <p className="text-sm text-dim">{stepsFor(m)[0]}</p>
+          <WatchHow name={m} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Runs a kettlebell session block by block, with a demo of what to do now. */
+function KbRunner({ session, done, onDone, onClose }: { session: KbSession; done: boolean; onDone: () => void; onClose: () => void }) {
+  const { blocks } = session;
+  const length = blocks.reduce((n, b) => n + b.secs, 0);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [finished, setFinished] = useState(done);
+  const [show, setShow] = useState('');
   useEffect(() => {
     if (!startedAt || pausedAt || finished) return;
     const t = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(t);
   }, [startedAt, pausedAt, finished]);
-  const elapsed = startedAt ? Math.floor(((pausedAt ?? now) - startedAt) / 1000) : 0;
-  const slot = Math.min(slots - 1, Math.floor(elapsed / (WORK + SWITCH)));
-  const into = elapsed - slot * (WORK + SWITCH);
-  const working = into < WORK;
-  const left = working ? WORK - into : WORK + SWITCH - into;
-  const move = moves[slot % moves.length];
-  const next = moves[(slot + 1) % moves.length];
-  const round = Math.floor(slot / moves.length) + 1;
+  const elapsed = startedAt ? Math.max(0, Math.floor(((pausedAt ?? now) - startedAt) / 1000)) : 0;
+  let slot = 0;
+  let into = elapsed;
+  while (slot < blocks.length - 1 && into >= blocks[slot].secs) {
+    into -= blocks[slot].secs;
+    slot++;
+  }
+  const block = blocks[slot];
+  const next = blocks[slot + 1];
+  const resting = block.moves.length === 0;
+  // While resting, show what comes next.
+  const options = resting ? next?.moves ?? [] : block.moves;
+  const demo = options.includes(show) ? show : options[0];
   const last = useRef<{ v: number }>({ v: -1 });
   useEffect(() => {
-    if (startedAt && !finished && elapsed >= slots * (WORK + SWITCH) - SWITCH) {
+    if (startedAt && !finished && elapsed >= length) {
       setFinished(true);
       onDone();
     }
-    const key = slot * 2 + (working ? 0 : 1);
     const box = last.current;
-    if (startedAt && box && key !== box.v) {
-      box.v = key;
-      if ('vibrate' in navigator) navigator.vibrate?.(working ? [200] : [100, 80, 100]);
+    if (startedAt && box && slot !== box.v) {
+      box.v = slot;
+      if ('vibrate' in navigator) navigator.vibrate?.(resting ? [100, 80, 100] : [250]);
     }
   }, [elapsed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -695,12 +721,12 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
     onDone();
   };
   return (
-    <div role="dialog" aria-modal="true" aria-label="Kettlebell circuit" className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-carbon text-white">
+    <div role="dialog" aria-modal="true" aria-label={session.name} className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-carbon text-white">
       <div className="flex items-center justify-between px-5 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
         <button type="button" onClick={onClose} className="min-h-[44px] pr-4 font-semibold text-dim hover:text-white">
           Close
         </button>
-        <p className="font-semibold">Kettlebell circuit</p>
+        <p className="font-semibold">Kettlebells</p>
         {finished ? (
           <span className="w-16" />
         ) : (
@@ -715,7 +741,7 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
             <span className="mx-auto mb-6 grid h-20 w-20 place-items-center rounded-full bg-amber text-carbon">
               <Icon name="check" className="h-10 w-10" />
             </span>
-            <h2 className="display text-4xl">Circuit done</h2>
+            <h2 className="display text-4xl">Session done</h2>
             <p className="mt-3 text-dim">Saved. Now eat, and drink plenty of water.</p>
             <button type="button" onClick={onClose} className="mt-8 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">
               Back to today
@@ -723,47 +749,64 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
           </div>
         ) : !startedAt ? (
           <>
-            <h2 className="display mt-4 text-3xl">30 minutes, non-stop</h2>
-            <p className="mt-2 text-dim">5 movements, 50 seconds each, 10 seconds to switch. Go round 6 times. Your phone buzzes at each change.</p>
-            <ol className="mt-5 space-y-2">
-              {moves.map((m, i) => (
-                <li key={m} className="card p-3">
-                  <p className="font-semibold">
-                    {i + 1}. {m}
-                  </p>
-                  <p className="text-sm text-dim">{KB_CUES[m]}</p>
-                  <WatchHow name={m} cue={KB_CUES[m]} />
-                </li>
+            <h2 className="display mt-4 text-3xl">{session.name}</h2>
+            <p className="mt-2 text-lg font-semibold text-amber">{session.minutes} minutes</p>
+            <ol className="mt-4 list-decimal space-y-1 pl-5">
+              {session.how.map((x) => (
+                <li key={x}>{x}</li>
               ))}
             </ol>
+            <p className="mt-3 text-dim">{session.bell}</p>
+            <div className="mt-5">
+              <KbMoves moves={session.moves} />
+            </div>
             <button type="button" onClick={() => { setStartedAt(Date.now()); setNow(Date.now()); }} className="mt-6 min-h-[64px] w-full rounded bg-amber text-xl font-bold text-carbon hover:bg-white">
-              Start circuit
+              Start the timer
             </button>
+            <p className="mt-5 text-sm text-dim">{session.why}</p>
           </>
         ) : (
-          <div className="pt-6 text-center">
+          <div className="text-center">
             <p className="text-dim">
-              Round {round} of {ROUNDS} · movement {(slot % moves.length) + 1} of {moves.length}
+              {clock(Math.max(0, length - elapsed))} left of {session.minutes} minutes
             </p>
-            <p className={`mt-6 text-lg font-semibold ${working ? 'text-amber' : 'text-dim'}`}>{working ? 'Go' : 'Switch to'}</p>
-            <h2 className="display mt-1 text-3xl leading-tight">{working ? move : next}</h2>
-            <MoveDemo name={working ? move : next} className="mx-auto mt-4 w-full max-w-[260px] rounded" />
-            <p className="display my-4 text-7xl tabular-nums">{clock(left)}</p>
-            <p className="text-dim">{KB_CUES[working ? move : next]}</p>
-            {working && <p className="mt-4 text-sm text-dim">Next: {next}</p>}
-            <div className="mt-8 h-1.5 rounded-full bg-rail">
-              <div className="h-1.5 rounded-full bg-amber" style={{ width: `${Math.min(100, (elapsed / (slots * (WORK + SWITCH))) * 100)}%` }} />
+            <p className="display mt-3 text-7xl tabular-nums">{clock(Math.max(0, block.secs - into))}</p>
+            <h2 className={`mt-2 text-xl font-semibold leading-tight ${resting ? 'text-dim' : 'text-white'}`}>{block.text}</h2>
+            {demo && (
+              <div className="mt-4">
+                {options.length > 1 ? (
+                  <div role="group" aria-label="Show a movement" className="mb-2 flex justify-center gap-2">
+                    {options.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={m === demo}
+                        onClick={() => setShow(m)}
+                        className={`min-h-[44px] flex-1 rounded px-2 text-sm font-semibold leading-tight ${m === demo ? 'bg-amber text-carbon' : 'bg-raised hover:bg-rail'}`}
+                      >
+                        {m.replace('Kettlebell ', '')}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mb-1 text-sm text-dim">{resting ? 'Next: ' : ''}{demo}</p>
+                )}
+                <MoveDemo name={demo} className="mx-auto w-full max-w-[340px]" />
+              </div>
+            )}
+            <div className="mt-4 h-1.5 rounded-full bg-rail">
+              <div className="h-1.5 rounded-full bg-amber" style={{ width: `${Math.min(100, (elapsed / length) * 100)}%` }} />
             </div>
             <button
               type="button"
               onClick={() => {
                 if (pausedAt) {
-                  setStartedAt((s) => (s ?? Date.now()) + (Date.now() - pausedAt));
+                  setStartedAt((x) => (x ?? Date.now()) + (Date.now() - pausedAt));
                   setPausedAt(null);
                   setNow(Date.now());
                 } else setPausedAt(Date.now());
               }}
-              className="mt-8 min-h-[56px] w-full rounded bg-raised font-semibold hover:bg-rail"
+              className="mt-6 min-h-[56px] w-full rounded bg-raised font-semibold hover:bg-rail"
             >
               {pausedAt ? 'Carry on' : 'Pause'}
             </button>
@@ -923,12 +966,7 @@ function Workout({
         <div className="mx-auto w-full max-w-md flex-1 px-5 pb-10">
           <h2 className="display text-3xl leading-tight">{move.name}</h2>
           {move.detail && <p className="mt-1 text-dim">{move.detail}</p>}
-          {hasPose(move.name) && (
-            <div className="mt-4 overflow-hidden rounded bg-plate">
-              <FormFigure movement={move.name} className="mx-auto w-full max-w-xs" />
-            </div>
-          )}
-          <WatchHow name={move.name} cue={move.cue} />
+          <MoveDemo name={move.name} className="mx-auto mt-3 w-full max-w-sm" />
           <p className="mt-3 text-dim">{move.cue || 'Lower the weight slowly, for 2 to 3 seconds.'}</p>
 
           {exDone ? (
@@ -1040,8 +1078,8 @@ function TodayTab({
       {day.kb != null && times.kb && (
         <section className="card flex items-center justify-between gap-4 p-5">
           <div>
-            <p className="text-dim">{times.kb} · 30 minutes</p>
-            <p className="text-xl font-semibold">Kettlebell circuit</p>
+            <p className="text-dim">Kettlebells at {times.kb} · {kbSession(day.kb).minutes} minutes</p>
+            <p className="text-xl font-semibold">{kbSession(day.kb).name}</p>
           </div>
           {kbDone ? (
             <p className="flex items-center gap-2 font-semibold text-amber">
@@ -1128,20 +1166,12 @@ function TodayTab({
                 )}
                 {step.kind === 'kb' && step.moves && (
                   <>
-                    <ol className="mt-3 space-y-2">
-                      {step.moves.map((m, i) => (
-                        <li key={m} className="rounded bg-raised p-3">
-                          <p className="font-semibold">
-                            {i + 1}. {m}
-                          </p>
-                          <p className="text-sm text-dim">{KB_CUES[m]}</p>
-                          <WatchHow name={m} cue={KB_CUES[m]} />
-                        </li>
-                      ))}
-                    </ol>
+                    <div className="mt-3">
+                      <KbMoves moves={step.moves} />
+                    </div>
                     {!kbDone && (
                       <button type="button" onClick={() => setKbRunning(true)} className="mt-3 min-h-[52px] w-full rounded bg-amber font-bold text-carbon hover:bg-white">
-                        Start circuit
+                        Start kettlebells
                       </button>
                     )}
                   </>
@@ -1269,8 +1299,8 @@ function TodayTab({
       </div>
 
       {kbRunning && day.kb != null && (
-        <KbCircuit
-          moves={kbCircuit(day.kb)}
+        <KbRunner
+          session={kbSession(day.kb)}
           done={kbDone}
           onDone={() => onLog(day.iso, KB_LOG, { done: true, sets: {} })}
           onClose={() => {
@@ -1440,7 +1470,7 @@ function PlanTab({
               <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home.{' '}
             </>
           )}
-          {circuits && 'KB marks a kettlebell circuit. '}Tap a day to open it.
+          {circuits && 'KB marks a kettlebell session. '}Tap a day to open it.
         </p>
       <div className="grid grid-cols-7 gap-1 text-center text-sm text-dim sm:gap-2">
         {weeks[0].map((d) => (
@@ -1626,7 +1656,7 @@ function SettingsTab({ profile, patch, data, restore, setPhotos, onBooklet }: { 
     if (!home && targets.home.kcal !== before.home.kcal) notes.push(`home-day food ${num(before.home.kcal)} → ${num(targets.home.kcal)} kcal`);
     if (JSON.stringify(draft.workEquipment) !== JSON.stringify(profile.workEquipment) || JSON.stringify(draft.homeEquipment) !== JSON.stringify(profile.homeEquipment) || draft.jointFriendly !== profile.jointFriendly)
       notes.push('every workout now uses the equipment you picked');
-    if (draft.kbCircuits !== profile.kbCircuits) notes.push(draft.kbCircuits ? 'kettlebell circuits added' : 'kettlebell circuits taken out');
+    if (draft.kbCircuits !== profile.kbCircuits) notes.push(draft.kbCircuits ? 'kettlebell sessions added' : 'kettlebell sessions taken out');
     if (!home && (draft.rotation !== profile.rotation || draft.firstShift !== profile.firstShift)) notes.push('all 70 days rearranged around your rota');
     if (draft.startDate !== profile.startDate) notes.push(`day 1 is now ${formatDate(draft.startDate)}`);
     if (draft.shiftStart !== profile.shiftStart || draft.shiftHours !== profile.shiftHours) notes.push('meal, workout and bed times moved to fit your shift');
@@ -1739,7 +1769,7 @@ function SettingsTab({ profile, patch, data, restore, setPhotos, onBooklet }: { 
             onClick={() => edit({ kbCircuits: !draft.kbCircuits })}
             className={`mb-5 flex w-full items-center gap-4 rounded border-2 p-3 text-left ${draft.kbCircuits ? 'border-amber bg-carbon' : 'border-rail'}`}
           >
-            <span className="flex-1 font-semibold">Add 30-minute kettlebell circuits{home ? ' on days between workouts' : ', twice a week'}</span>
+            <span className="flex-1 font-semibold">Add 20 to 30-minute kettlebell sessions{home ? ' on days between workouts' : ', twice a week'}</span>
             <span className="font-semibold">{draft.kbCircuits ? 'On' : 'Off'}</span>
           </button>
         )}

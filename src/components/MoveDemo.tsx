@@ -1,82 +1,127 @@
-import { useEffect, useState } from 'react';
-import { frameAt, moveFor } from '../lib/moves';
-import type { Frame } from '../lib/moves';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { STILLS } from '../assets/moves';
+import { extent, loopMs, moment, moveFor, sceneAt, stillName } from '../lib/moves';
+import { Stage, frameCamera } from '../lib/stage';
 
-const NEAR = '#D6D2CB';
-const FAR = '#77726B';
-const TORSO = '#BFBAB2';
-const AMBER = '#EFA21C';
+export const hasDemo = (name: string): boolean => moveFor(name) !== null;
+export const stepsFor = (name: string): string[] => moveFor(name)?.steps ?? [];
 
-type Pt = [number, number];
-const Seg = ({ a, b, w, c }: { a: Pt; b: Pt; w: number; c: string }) => (
-  <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={c} strokeWidth={w} strokeLinecap="round" />
-);
+/** Loops the movement in 3D for as long as it is on screen. Drag sideways to see it from another angle. */
+export function MoveDemo({ name, className, hint = false }: { name: string; className?: string; hint?: boolean }) {
+  const move = useMemo(() => moveFor(name), [name]);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const turn = useRef<{ yaw: number; from: number | null }>({ yaw: 0, from: null });
+  const [caption, setCaption] = useState('');
+  const [flat, setFlat] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const clock = useRef<{ at: number; last: number }>({ at: 0, last: 0 });
 
-function Bell({ at }: { at: Pt }) {
-  return (
-    <g>
-      <path d={`M${at[0] - 6} ${at[1] - 6} Q${at[0]} ${at[1] - 17} ${at[0] + 6} ${at[1] - 6}`} fill="none" stroke="#B87A12" strokeWidth="3" />
-      <circle cx={at[0]} cy={at[1]} r="9" fill={AMBER} />
-      <ellipse cx={at[0] - 3} cy={at[1] - 3} rx="3" ry="2" fill="#F7C56A" opacity="0.7" />
-    </g>
-  );
-}
-
-/** One frame of the mannequin. Exported so tests can draw still frames. */
-export function Figure({ f }: { f: Frame }) {
-  const front = f.view === 'front';
-  const farC = front ? NEAR : FAR;
-  return (
-    <g>
-      <line x1="10" y1={f.ground} x2="230" y2={f.ground} stroke="#34322F" strokeWidth="1.5" />
-      <ellipse cx={f.view === "side" && f.shadowX < 60 ? 110 : f.shadowX} cy={f.ground + 2} rx="44" ry="4" fill="#000" opacity="0.55" />
-      {/* far side */}
-      <Seg a={f.hipF} b={f.kneeF} w={13} c={farC} />
-      <Seg a={f.kneeF} b={f.ankleF} w={10} c={farC} />
-      <Seg a={f.ankleF} b={f.toeF} w={6} c={farC} />
-      <Seg a={f.shF} b={f.elF} w={9} c={farC} />
-      <Seg a={f.elF} b={f.handF} w={8} c={farC} />
-      {/* body */}
-      {front && <Seg a={f.hipN} b={f.hipF} w={14} c={TORSO} />}
-      {front && <Seg a={f.shN} b={f.shF} w={14} c={TORSO} />}
-      <Seg a={f.pelvis} b={f.neck} w={front ? 22 : 19} c={TORSO} />
-      <circle cx={f.head[0]} cy={f.head[1]} r="9.5" fill={TORSO} />
-      {/* near side */}
-      <Seg a={f.hipN} b={f.kneeN} w={13} c={NEAR} />
-      <Seg a={f.kneeN} b={f.ankleN} w={10} c={NEAR} />
-      <Seg a={f.ankleN} b={f.toeN} w={6} c={NEAR} />
-      {f.bells.map((b, i) => (
-        <Bell key={i} at={b} />
-      ))}
-      <Seg a={f.shN} b={f.elN} w={9} c={NEAR} />
-      <Seg a={f.elN} b={f.handN} w={8} c={NEAR} />
-    </g>
-  );
-}
-
-/** Loops the movement for as long as it is on screen. */
-export function MoveDemo({ name, className }: { name: string; className?: string }) {
-  const move = moveFor(name);
-  const [ms, setMs] = useState(0);
   useEffect(() => {
-    if (!move) return undefined;
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (clock.current) clock.current.at = 0;
+    if (turn.current) turn.current.yaw = 0;
+    setPaused(false);
+  }, [name]);
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!move || !el) return undefined;
+    let stage: Stage;
+    try {
+      stage = new Stage(el);
+    } catch {
+      setFlat(true);
+      return undefined;
+    }
+    const points = extent(move);
+    let scale = Math.min(window.devicePixelRatio || 1, 1.5);
+    let slow = 0;
     let raf = 0;
-    const start = performance.now();
+    let shown = '';
+    const size = () => {
+      const w = Math.max(160, Math.round(el.clientWidth * scale));
+      if (el.width !== w) {
+        el.width = w;
+        el.height = Math.round(w * 0.8);
+      }
+    };
     const tick = (now: number) => {
-      setMs((now - start) * (reduce ? 0.5 : 1));
       raf = requestAnimationFrame(tick);
+      const c = clock.current;
+      const t = turn.current;
+      if (!c || !t) return;
+      const gap = now - c.last;
+      if (gap < 30) return;
+      c.last = now;
+      if (!el.dataset.paused) c.at = (c.at + Math.min(gap, 100)) % loopMs(move);
+      // Drop the resolution on phones that cannot keep up, rather than letting it stutter.
+      slow = gap > 55 && gap < 1000 ? slow + 1 : Math.max(0, slow - 0.5);
+      if (slow > 8 && scale > 0.6) {
+        scale *= 0.75;
+        slow = 0;
+      }
+      size();
+      const m = moment(move, c.at);
+      const s = sceneAt(move, m.a, m.b, m.k);
+      stage.draw(s.cones, s.gear, frameCamera(points, (move.cam ?? 35) + t.yaw, move.pitch ?? 8, 1.25));
+      const line = m.b.c ?? '';
+      if (line !== shown) {
+        shown = line;
+        setCaption(line);
+      }
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [name]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      cancelAnimationFrame(raf);
+      stage.close();
+    };
+  }, [move]);
+
   if (!move) return null;
+  const still = STILLS[stillName(name)];
   return (
-    <svg viewBox="0 -46 240 246" role="img" aria-label={`Animation: how to do ${name}`} className={className}>
-      <rect y="-46" width="240" height="246" fill="#131313" />
-      <Figure f={frameAt(move, ms)} />
-    </svg>
+    <div className={className}>
+      {flat ? (
+        <img src={still} alt={`How to do ${name}`} className="aspect-[5/4] w-full object-cover" />
+      ) : (
+        <canvas
+          key={name}
+          ref={canvas}
+          role="img"
+          aria-label={`Animation: how to do ${name}`}
+          data-paused={paused ? '1' : undefined}
+          className="block aspect-[5/4] w-full cursor-grab bg-carbon"
+          style={{ touchAction: 'pan-y' }}
+          onPointerDown={(e: { clientX: number; pointerId: number; currentTarget: HTMLCanvasElement }) => {
+            if (turn.current) turn.current.from = e.clientX;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerMove={(e: { clientX: number }) => {
+            const t = turn.current;
+            if (!t || t.from === null) return;
+            t.yaw += (t.from - e.clientX) * 0.6;
+            t.from = e.clientX;
+          }}
+          onPointerUp={() => {
+            if (turn.current) turn.current.from = null;
+          }}
+          onPointerCancel={() => {
+            if (turn.current) turn.current.from = null;
+          }}
+        />
+      )}
+      {!flat && (
+        <p aria-hidden="true" className="flex min-h-[52px] items-center justify-center px-2 pt-2 text-center font-semibold leading-tight text-amber">
+          {caption}
+        </p>
+      )}
+      {hint && !flat && (
+        <div className="mt-1 flex items-center justify-between gap-3 text-sm text-dim">
+          <span>Drag the picture to turn it</span>
+          <button type="button" onClick={() => setPaused((p) => !p)} className="min-h-[44px] rounded bg-raised px-4 font-semibold text-white hover:bg-rail">
+            {paused ? 'Play' : 'Pause'}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
-
-export const hasDemo = (name: string): boolean => Boolean(moveFor(name));

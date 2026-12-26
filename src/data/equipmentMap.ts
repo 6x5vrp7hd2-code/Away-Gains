@@ -199,49 +199,87 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
   ])
 ];
 
-/* ---------------- Kettlebell circuits ---------------- */
+/* ---------------- Kettlebell sessions ---------------- */
 
-/** Five movement families, five options each. Circuit n takes one from each family, so every circuit is different. */
-export const KB_FAMILIES: string[][] = [
-  ['Two-Hand Kettlebell Swing', 'Single-Arm Kettlebell Swing', 'Kettlebell Clean', 'Kettlebell Sumo Deadlift High Pull', 'Kettlebell Single-Leg Romanian Deadlift'],
-  ['Kettlebell Goblet Squat', 'Kettlebell Reverse Lunge', 'Kettlebell Lateral Lunge', 'Kettlebell Thruster', 'Kettlebell Goblet Split Squat'],
-  ['Kettlebell Strict Press', 'Kettlebell Push Press', 'Kettlebell Floor Press', 'Push-Up on Kettlebells', 'Kettlebell Clean and Press'],
-  ['Kettlebell Bent-Over Row', 'Kettlebell High Pull', 'Kettlebell Renegade Row', 'Kettlebell Gorilla Row', 'Kettlebell Snatch'],
-  ['Kettlebell Halo', 'Kettlebell Russian Twist', 'Kettlebell Farmer March', 'Kettlebell Windmill', 'Kettlebell Around the World']
-];
+/** One stretch of the session timer. No moves means rest. */
+export interface KbBlock { secs: number; text: string; moves: string[] }
+export interface KbSession {
+  name: string;
+  minutes: number;
+  /** One line for the printed logbook. */
+  short: string;
+  /** What to do, in order. */
+  how: string[];
+  /** Where the routine comes from. */
+  why: string;
+  bell: string;
+  moves: string[];
+  blocks: KbBlock[];
+}
 
-export const KB_CUES: Record<string, string> = {
-  'Two-Hand Kettlebell Swing': 'Hips back, snap forward, bell floats to chest height.',
-  'Single-Arm Kettlebell Swing': 'Swap hands at the top every 10 reps. Do not let the bell twist you.',
-  'Kettlebell Clean': 'Keep the bell close and let it roll onto your forearm. Swap sides halfway.',
-  'Kettlebell Sumo Deadlift High Pull': 'Wide stance, drive up and pull the bell to your chin, elbows high.',
-  'Kettlebell Single-Leg Romanian Deadlift': 'Hinge on one leg, back leg straight behind you. Swap legs halfway.',
-  'Kettlebell Goblet Squat': 'Bell at your chest, elbows inside your knees at the bottom.',
-  'Kettlebell Reverse Lunge': 'Bell held at your chest. Alternate legs.',
-  'Kettlebell Lateral Lunge': 'Step wide, sit into one hip, keep the other leg straight. Alternate.',
-  'Kettlebell Thruster': 'Squat, then use the drive up to press the bell overhead.',
-  'Kettlebell Goblet Split Squat': 'Staggered stance, drop the back knee. Swap legs halfway.',
-  'Kettlebell Strict Press': 'Bell in the rack, glutes tight, press straight up. Swap arms halfway.',
-  'Kettlebell Push Press': 'Small dip of the knees, then drive the bell up. Swap arms halfway.',
-  'Kettlebell Floor Press': 'Lying down, elbows touch the floor between reps. Swap arms halfway.',
-  'Push-Up on Kettlebells': 'Hands on the handles for extra depth. Drop to your knees when needed.',
-  'Kettlebell Clean and Press': 'Clean to the rack, then press. Swap arms halfway.',
-  'Kettlebell Bent-Over Row': 'Flat back, pull the bell to your hip. Swap arms halfway.',
-  'Kettlebell High Pull': 'Swing the bell up and pull it to chest height, elbow high.',
-  'Kettlebell Renegade Row': 'Plank on the bells, row one side then the other. Feet wide.',
-  'Kettlebell Gorilla Row': 'Two bells on the floor, wide stance, row one side at a time.',
-  'Kettlebell Snatch': 'Swing it up to overhead in one move, punch through at the top. Swap arms halfway.',
-  'Kettlebell Halo': 'Circle the bell slowly round your head. Change direction halfway.',
-  'Kettlebell Russian Twist': 'Sit back, touch the bell beside each hip.',
-  'Kettlebell Farmer March': 'Bells at your sides, march on the spot with high knees.',
-  'Kettlebell Windmill': 'Bell overhead, look at it and hinge sideways. Swap sides halfway.',
-  'Kettlebell Around the World': 'Pass the bell round your waist hand to hand. Change direction halfway.'
+const REST = (secs: number, text = 'Rest. Shake your arms out and breathe.'): KbBlock => ({ secs, text, moves: [] });
+const hand = (i: number) => (i % 2 ? 'left' : 'right');
+const total = (blocks: KbBlock[]) => Math.round(blocks.reduce((n, b) => n + b.secs, 0) / 60);
+const make = (s: Omit<KbSession, 'minutes' | 'moves'>): KbSession => ({ ...s, minutes: total(s.blocks), moves: [...new Set(s.blocks.flatMap((b) => b.moves))] });
+
+/** Rounds of 10 two-hand swings and 10 sumo deadlifts, from Thomas et al., J Strength Cond Res 2014 (PubMed 24345977). */
+const swingsAndDeadlifts = (): KbSession => {
+  const moves = ['Two-Hand Kettlebell Swing', 'Kettlebell Sumo Deadlift'];
+  const round: KbBlock = { secs: 600, text: '10 swings, then 10 deadlifts. Repeat at a steady pace.', moves };
+  return make({
+    name: 'Swings and deadlifts',
+    short: '10 two-hand swings + 10 sumo deadlifts, repeat for 10 min. Rest 3 min. Do it again',
+    how: ['10 two-hand swings, then 10 sumo deadlifts.', 'Keep repeating for 10 minutes.', 'Rest 3 minutes, then do another 10 minutes.'],
+    why: 'Taken from a university study of people new to kettlebells. They did three 10-minute rounds; this uses two to stay under 30 minutes.',
+    bell: 'Pick a bell you could swing 20 times. Put it down whenever your back starts to round.',
+    blocks: [round, REST(180), round]
+  });
+};
+/** 100 one-arm swings and 10 get-ups on the clock: the best-known two-move kettlebell routine. */
+const swingsAndGetUps = (): KbSession =>
+  make({
+    name: 'Swings and get-ups',
+    short: '10 one-arm swings every minute for 10 min, swapping hands. Rest 1 min. 1 get-up every minute for 10 min, swapping hands',
+    how: ['Every minute, on the minute: 10 one-arm swings, then rest until the next minute. Swap hands each time.', 'After 10 minutes, rest for 1 minute.', 'Every minute: 1 get-up, then rest. Swap hands each time.'],
+    why: 'The best-known two-move kettlebell routine: 100 swings and 10 get-ups. It is used by strength coaches rather than taken from a trial.',
+    bell: 'Use a lighter bell for the get-ups. Learn them with no weight first.',
+    blocks: [
+      ...Array.from({ length: 10 }, (_, i): KbBlock => ({ secs: 60, text: `10 swings, ${hand(i)} hand. Then rest.`, moves: ['Single-Arm Kettlebell Swing'] })),
+      REST(60, 'Rest. Change to a lighter bell if you have one.'),
+      ...Array.from({ length: 10 }, (_, i): KbBlock => ({ secs: 60, text: `1 get-up, ${hand(i)} hand. Then rest.`, moves: ['Turkish Get-Up'] }))
+    ]
+  });
+/** Two cleans, one press, three front squats every minute, building from 20 to 30 minutes over the block. */
+const cleanPressSquat = (visit: number): KbSession => {
+  const mins = [20, 22, 25, 28, 30][Math.min(4, visit)];
+  return make({
+    name: 'Clean, press and squat',
+    short: `Every minute for ${mins} min: 2 cleans, 1 press, 3 front squats on one side, then rest. Swap sides each minute`,
+    how: [`Every minute, on the minute, for ${mins} minutes: 2 cleans, 1 press and 3 front squats on one side.`, 'Rest until the next minute, then do the other side.', 'Stop early if you can no longer press with a straight wrist.'],
+    why: 'A long-established strength complex, done here with one bell. Coaches build it up towards 30 minutes, so yours grows from 20 to 30 over the 70 days.',
+    bell: 'Pick a bell you could press 5 times.',
+    blocks: Array.from({ length: mins }, (_, i): KbBlock => ({ secs: 60, text: `2 cleans, 1 press, 3 squats: ${hand(i)} side. Then rest.`, moves: ['Kettlebell Clean', 'Kettlebell Strict Press', 'Kettlebell Front Squat'] }))
+  });
+};
+/** 15 seconds on, 15 off for 20 minutes: the American Council on Exercise kettlebell study (2010). */
+const intervals = (visit: number): KbSession => {
+  const learn = visit < 2;
+  const move = learn ? 'Single-Arm Kettlebell Swing' : 'Kettlebell Snatch';
+  const word = learn ? 'swings' : 'snatches';
+  return make({
+    name: learn ? 'Swing intervals' : 'Snatch intervals',
+    short: `15 sec one-arm ${word}, 15 sec rest, for 20 min. Swap hands each set`,
+    how: [`15 seconds of one-arm ${word}, then 15 seconds of rest.`, 'Swap hands every set, for 20 minutes.', learn ? 'You use swings for the first two of these sessions, then move on to snatches.' : 'Not happy with your snatch yet? Do one-arm swings instead.'],
+    why: 'The 20-minute format from an American Council on Exercise study. The people in it were experienced and did snatches, so you start with swings.',
+    bell: 'Go lighter than for your other sessions.',
+    blocks: Array.from({ length: 40 }, (_, i): KbBlock[] => [{ secs: 15, text: `${learn ? 'Swings' : 'Snatches'}, ${hand(i)} hand`, moves: [move] }, REST(15, `Rest. Next: ${hand(i + 1)} hand`)]).flat()
+  });
 };
 
-/** Circuit n (0 upwards): five movements. Any two of the 20 circuits share at most one movement. */
-export const kbCircuit = (n: number): string[] => {
-  const block = Math.floor(n / 5) % 5;
-  return KB_FAMILIES.map((family, c) => family[(n + c * block) % 5]);
+/** Session n (0 upwards): the four routines in turn, easiest to learn first. */
+export const kbSession = (n: number): KbSession => {
+  const visit = Math.floor(n / 4);
+  return [swingsAndDeadlifts, swingsAndGetUps, () => cleanPressSquat(visit), () => intervals(visit)][n % 4]();
 };
 
 export interface GalleyFoodItem {

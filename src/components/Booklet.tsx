@@ -5,7 +5,7 @@ import heroTall from '../assets/hero-tall.jpg';
 import prepPhoto from '../assets/prep.jpg';
 import { Wordmark } from './Logo';
 import { FormFigure } from './Art';
-import { kbCircuit } from '../data/equipmentMap';
+import { kbSession } from '../data/equipmentMap';
 import type { EquipmentItem } from '../data/equipmentMap';
 import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from '../data/menus';
 import type { Aisle } from '../data/menus';
@@ -197,7 +197,7 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
           <p>
             {home ? '' : `${shiftDays} shift ${shiftDays === 1 ? 'day' : 'days'}, ${7 - shiftDays} leave ${7 - shiftDays === 1 ? 'day' : 'days'}, `}
             {workouts} {workouts === 1 ? 'workout' : 'workouts'}
-            {circuits > 0 ? `, ${circuits} kettlebell ${circuits === 1 ? 'circuit' : 'circuits'}` : ''}
+            {circuits > 0 ? `, ${circuits} kettlebell ${circuits === 1 ? 'session' : 'sessions'}` : ''}
           </p>
         </div>
       </div>
@@ -311,7 +311,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
       <div className="dayhead">
         <div className="num">{day.day}</div>
         <div className="what">
-          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : home ? (day.kb != null ? 'Kettlebell circuit' : 'Rest day') : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
+          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : home ? (day.kb != null ? 'Kettlebells' : 'Rest day') : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
           <p style={{ marginTop: '0.6mm' }}>
             {day.weekday}, week {day.week}{home ? '' : `. ${day.type === 'shift' ? 'Shift' : 'Leave'} day ${day.blockDay}`}
           </p>
@@ -324,7 +324,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
 
       {day.kb != null && t.kb && (
         <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
-          <strong>{t.kb} kettlebell circuit</strong> (50 s each, 10 s switch, 6 rounds): {kbCircuit(day.kb).map((m) => m.replace('Kettlebell ', '')).join(', ')}.{' '}
+          <strong>{t.kb} kettlebells, {kbSession(day.kb).minutes} min</strong>: {kbSession(day.kb).short}.{' '}
           <span className="tick" style={{ width: '2.4mm', height: '2.4mm', verticalAlign: '-0.3mm' }} />
         </p>
       )}

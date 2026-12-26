@@ -1,281 +1,841 @@
 /**
- * Animated movement demos, drawn as a simple mannequin in SVG.
- * Each move is a loop of key poses. Angles are in degrees, measured from straight down,
- * positive = towards the front (side view) or towards the right of the screen (front view).
- * The torso angle `t` is the lean from upright. Hands can instead be placed with a target
- * point (x, y) measured from the middle of the shoulders, and the elbow is worked out.
+ * Every exercise in the app as a short loop of key poses for the 3D mannequin in rig.ts.
+ * Technique follows published coaching guides (American Council on Exercise exercise library and technique series,
+ * StrongFirst, NSCA). Each pose carries the short instruction shown under the picture.
  */
-export type Bell = 'n' | 'f' | 'both' | 'two' | 'none';
-export interface Pose {
-  t?: number;
-  hn?: number; kn?: number; hf?: number; kf?: number;
-  an?: number; en?: number; af?: number; ef?: number;
-  tn?: [number, number]; tf?: [number, number];
-}
+import { bench, dipBars, join, post, pullBar, seat, step } from './gear';
+import type { Held, Setting } from './gear';
+import { shapes, solve } from './rig';
+import type { Body, Cone, Foot, Hand, Muscle, Pose, V3 } from './rig';
+import { gearFor } from './gear';
+import type { Gear } from './gear';
+
 export interface Move {
-  view: 'side' | 'front';
-  bell: Bell;
-  anchor: 'fn' | 'ff' | 'feet' | 'pelvis';
-  /** Milliseconds from each pose to the next. */
-  ms: number;
-  /** Where the anchor sits across the frame (default: centre). */
-  x?: number;
   poses: Pose[];
+  /** Muscles lit in amber. */
+  m: Muscle[];
+  held?: Held[];
+  set?: Setting;
+  /** Camera: degrees round from the figure's right side towards its front. */
+  cam?: number;
+  pitch?: number;
+  /** Pose used for the still picture. */
+  still?: number;
+  /** Extra steps listed under the animation. */
+  steps?: string[];
 }
 
-const L = { torso: 50, thigh: 44, shin: 42, ua: 29, fa: 27, foot: 13, head: 9 };
-const BASE: Required<Omit<Pose, 'tn' | 'tf'>> = { t: 0, hn: 0, kn: 0, hf: 0, kf: 0, an: 0, en: 0, af: 0, ef: 0 };
+const flip = (f: Foot, o: Partial<Foot>): Foot => ({ ...f, ...o });
+const ft = (x: number, z = 0.12, o = 8, y = 0): Foot => ({ at: [x, y, z], out: o });
+const S = (x: number, y: number, z = 0.02): Hand => ['s', x, y, z];
+const W = (x: number, y: number, z: number): Hand => ['w', x, y, z];
+const B = (x: number, y: number, z: number): Hand => ['b', x, y, z];
 
-// ---------------------------------------------------------------- poses
-const hingeLow: Pose = { t: 62, hn: 24, kn: -12, hf: 24, kf: -12, an: -25, en: -30, af: -25, ef: -30 };
-const swingTop: Pose = { t: -4, an: 92, en: 92, af: 92, ef: 92 };
-const rackN: Pose = { an: 18, en: 160, af: 4, ef: 4 };
-const overN: Pose = { an: 178, en: 180, af: 4, ef: 4 };
-const goblet = { an: 22, en: 152, af: 22, ef: 152 };
-const squatLow: Pose = { t: 22, hn: 96, kn: -26, hf: 96, kf: -26, ...goblet };
-const plank: Pose = { t: 80, hn: -80, kn: -80, hf: -80, kf: -80, an: 4, en: 4, af: 4, ef: 4 };
-const lying: Pose = { t: -90, hn: 140, kn: 18, hf: 140, kf: 18 };
+/* ------------------------------------------------------------------ */
+/* Standing lower body                                                 */
+/* ------------------------------------------------------------------ */
+
+const squat = (hand: Pose, m: Muscle[], held: Held[], o: { lean?: number; f?: Foot; low?: [number, number]; steps?: string[]; set?: Setting } = {}): Move => ({
+  m, held, still: 1, cam: 38, set: o.set, steps: o.steps,
+  poses: [
+    { ...hand, p: [-0.01, 0, 0], l: 3, f: o.f ?? ft(0, 0.17, 18), ms: 1000, hold: 350, c: 'Drive up through your whole foot' },
+    { ...hand, p: [o.low?.[0] ?? -0.24, o.low?.[1] ?? 0.47, 0], l: o.lean ?? 30, hd: -12, f: o.f ?? ft(0, 0.17, 18), k: [0.9, 0, 0.32], ms: 1900, hold: 250, c: 'Sit down between your heels' }
+  ]
+});
+const barBack: Pose = { p: [0, 0, 0], h: B(-0.1, -0.05, 0.36), e: [-0.55, -1, 0.1] };
+const goblet: Pose = { p: [0, 0, 0], h: B(0.27, -0.17, 0.065), e: [0.1, -1, 0.35], bd: [0, -1, 0] };
+
+const hinge = (h: Hand, m: Muscle[], held: Held[], o: { f?: Foot; deep?: number } = {}): Move => ({
+  m, held, still: 1, cam: 28,
+  poses: [
+    { p: [0, 0, 0], l: 1, h: S(0.12, -0.6, 0.0), f: o.f ?? ft(0, 0.11, 6), ms: 1200, hold: 300, c: 'Push your hips forward to stand tall' },
+    { p: [-0.26, 0.86, 0], l: o.deep ?? 66, hd: -8, h, f: o.f ?? ft(0, 0.11, 6), ms: 2100, hold: 200, c: 'Push your hips back, back flat, knees soft' }
+  ]
+});
+
+const lunge = (hand: Pose, held: Held[], m: Muscle[] = ['quads', 'glutes']): Move => ({
+  m, held, still: 1, cam: 40,
+  poses: [
+    { ...hand, p: [0, 0, 0], l: 2, fR: ft(0, 0.11, 4), fL: ft(0, 0.11, 4), ms: 1100, hold: 250, c: 'Drive through the front heel to stand' },
+    { ...hand, p: [-0.26, 0.61, 0], l: 6, fR: ft(0, 0.11, 4), fL: flip(ft(-0.86, 0.11, 0), { heel: 58 }), kL: [0.8, -1, 0], ms: 1500, hold: 200, c: 'Step back and lower the back knee' }
+  ]
+});
+const split = (hand: Pose, held: Held[]): Move => ({
+  m: ['quads', 'glutes'], held, still: 1, cam: 40,
+  poses: [
+    { ...hand, p: [-0.32, 0.79, 0], l: 4, fR: ft(0, 0.12, 4), fL: flip(ft(-0.84, 0.12, 0), { heel: 40 }), kL: [1, -0.3, 0], ms: 1100, hold: 200, c: 'Push up through the front heel' },
+    { ...hand, p: [-0.27, 0.61, 0], l: 6, fR: ft(0, 0.12, 4), fL: flip(ft(-0.84, 0.12, 0), { heel: 60 }), kL: [0.8, -1, 0], ms: 1700, hold: 200, c: 'Drop straight down, back knee to just above the floor' }
+  ]
+});
+const bulgarian = (hand: Pose, held: Held[]): Move => {
+  const rear: Foot = { at: [-0.86, 0.49, 0.1], heel: 150, free: true, out: 0 };
+  return {
+    m: ['quads', 'glutes'], held, still: 1, cam: 40, set: { boxes: [{ c: [-0.98, 0.405, -0.1], h: [0.16, 0.035, 0.3], rot: 0, tone: 3 }], rods: [{ a: [-0.98, 0, 0.1], b: [-0.98, 0.37, 0.1], r: 0.024, tone: 0 }, { a: [-0.98, 0, -0.3], b: [-0.98, 0.37, -0.3], r: 0.024, tone: 0 }] },
+    poses: [
+      { ...hand, p: [-0.12, 0.88, 0], l: 8, fR: ft(0, 0.1, 4), fL: rear, kL: [0.7, -1, 0], ms: 1200, hold: 200, c: 'Drive up through the front foot' },
+      { ...hand, p: [-0.24, 0.56, 0], l: 16, fR: ft(0, 0.1, 4), fL: rear, kL: [0.7, -1, 0], ms: 1800, hold: 200, c: 'Back foot on the bench, drop straight down' }
+    ]
+  };
+};
+const hang: Pose = { p: [0, 0, 0], h: S(0.02, -0.61, 0.06) };
+const none: Pose = { p: [0, 0, 0], h: B(0.13, -0.28, 0.08), e: [-0.2, -1, 0.8] };
+
+/* ------------------------------------------------------------------ */
+/* On a bench or the floor                                             */
+/* ------------------------------------------------------------------ */
+
+const FLAT = bench(-0.3, 0.62);
+const benchBody = { p: [0, 0.555, 0] as V3, l: -90, pl: -88, f: ft(0.42, 0.22, 12), k: [0.4, 1, 0.2] as V3 };
+const press = (m: Muscle[], held: Held[], z = 0.36, o: { low?: [number, number]; top?: number; set?: Setting; body?: Partial<Pose>; c?: [string, string]; e?: V3 } = {}): Move => ({
+  m, held, still: 0, cam: 40, pitch: 14, set: o.set ?? FLAT,
+  poses: [
+    { ...benchBody, ...o.body, h: W(-0.45, 1.13, o.top ?? z), e: o.e ?? [0.5, -0.6, 1], ms: 1000, hold: 250, c: o.c?.[0] ?? 'Press up until your arms are straight' },
+    { ...benchBody, ...o.body, h: W(o.low?.[0] ?? -0.34, o.low?.[1] ?? 0.735, z), e: o.e ?? [0.5, -0.6, 1], ms: 1900, hold: 200, c: o.c?.[1] ?? 'Lower slowly to your mid-chest' }
+  ]
+});
+const FLOORB = { p: [0, 0.105, 0] as V3, l: -90, f: ft(0.47, 0.14, 8), k: [0.1, 1, 0] as V3 };
+
+const INCL: Setting = seat(-0.12, 0.44, 57, 0.4);
+const inclBody = { p: [0.02, 0.555, 0] as V3, l: -57, pl: -40, f: ft(0.46, 0.22, 12), k: [0.5, 1, 0.2] as V3 };
+const incline = (held: Held[], z: number): Move => ({
+  m: ['chest', 'delts'], held, still: 0, cam: 40, pitch: 8, set: INCL,
+  poses: [
+    { ...inclBody, h: W(-0.31, 1.42, held[0].t === 'bar' ? z : 0.22), e: [0.5, -1, 1], ms: 1000, hold: 250, c: 'Press up over your upper chest' },
+    { ...inclBody, h: W(-0.13, 1.1, z), e: [0.1, -1, 0.9], ms: 1900, hold: 200, c: 'Lower to your upper chest, elbows slightly tucked' }
+  ]
+});
+
+const SEATB: Setting = seat(-0.12, 0.44, 6, 0.42);
+const sitBody = { p: [0.02, 0.545, 0] as V3, l: -5, f: ft(0.45, 0.2, 12), k: [1, 0.3, 0.2] as V3 };
+const shoulderPress = (held: Held[], sit: boolean, o: { m?: Muscle[]; low?: Hand; z?: number } = {}): Move => ({
+  m: o.m ?? ['delts', 'triceps'], held, still: 0, cam: 48, set: sit ? SEATB : undefined,
+  poses: [
+    { ...(sit ? sitBody : { p: [0, 0, 0] as V3, l: 0, f: ft(0, 0.15, 10) }), h: B(0.02, 0.6, o.z ?? 0.2), e: [0.2, -0.3, 1], ms: 1000, hold: 300, c: 'Press straight up until your arms lock' },
+    { ...(sit ? sitBody : { p: [0, 0, 0] as V3, l: -3, f: ft(0, 0.15, 10) }), h: o.low ?? B(0.1, 0.12, 0.33), e: [0.15, -1, 0.5], ms: 1700, hold: 200, c: 'Lower to ear height, ribs down' }
+  ]
+});
+
+const pushup = (o: { hz?: number; hx?: number; fy?: number; m?: Muscle[]; e?: V3 } = {}): Move => {
+  const y0 = 0.05;
+  const up = o.fy ?? 0;
+  const toe: Foot = { at: [-1.065, up, 0.09], heel: 78, out: 0 };
+  // The body turns about the toes as one straight line: ankle at (-0.872, 0.155 + step height).
+  const line = (lean: number): V3 => [-0.872 + 0.845 * Math.sin((lean * Math.PI) / 180), 0.155 + up + 0.845 * Math.cos((lean * Math.PI) / 180), 0];
+  const top = 66 + up * 41;
+  const low = 87.5 + up * 31;
+  const hx = o.hx ?? 0.36;
+  const h = W(hx, y0, o.hz ?? 0.24);
+  return {
+    m: o.m ?? ['chest', 'triceps'], still: 1, cam: 34, pitch: 12, set: up ? { boxes: [{ c: [-1.02, up / 2, 0], h: [0.2, up / 2 - 0.01, 0.24], rot: 0, tone: 0 }] } : undefined,
+    poses: [
+      { p: line(top), l: top, hd: 4, h, e: o.e ?? [-1, 0.1, 0.8], f: toe, k: [0, -1, 0], ms: 900, hold: 200, c: 'Push the floor away, body in one line' },
+      { p: line(low), l: low, hd: -4, h, e: o.e ?? [-1, 0.5, 0.8], f: toe, k: [0, -1, 0], ms: 1700, hold: 150, c: 'Lower your chest to just above the floor' }
+    ]
+  };
+};
+
+/* ------------------------------------------------------------------ */
+/* Arms and shoulders, standing or seated                              */
+/* ------------------------------------------------------------------ */
+
+const stand: Pose = { p: [0, 0, 0], l: 0, f: ft(0, 0.13, 8), k: [1, 0, 0.1] };
+const curl = (held: Held[], o: { base?: Pose; low?: Hand; high?: Hand; e?: V3; cam?: number; set?: Setting; m?: Muscle[] } = {}): Move => {
+  const base = o.base ?? stand;
+  const e: V3 = o.e ?? [-0.35, -1, 0.05];
+  return {
+    m: o.m ?? ['biceps'], held, set: o.set, still: 1, cam: o.cam ?? 36,
+    poses: [
+      { ...base, h: o.low ?? S(0.1, -0.6, 0.03), e, bd: [0.1, -1, 0], ms: 1900, hold: 250, c: 'Lower for 2 seconds until your arms are straight' },
+      { ...base, h: o.high ?? S(0.22, -0.13, 0.03), e, bd: [0.6, -0.8, 0], ms: 1000, hold: 300, c: 'Curl up, elbows still at your sides' }
+    ]
+  };
+};
+const raise = (from: Hand, to: Hand, m: Muscle[], held: Held[], o: { base?: Pose; cam?: number; set?: Setting; c?: string; e?: V3; one?: boolean } = {}): Move => {
+  const base = o.base ?? stand;
+  const arms = (h: Hand): Partial<Pose> => (o.one ? { hR: h, hL: B(0.05, -0.42, 0.24), eL: [-0.6, -0.1, 1] } : { h });
+  return {
+    m, held, set: o.set, still: 1, cam: o.cam ?? 62,
+    poses: [
+      { ...base, ...arms(from), e: o.e ?? [-0.6, -0.1, 0.6], bd: [0.1, -1, 0], ms: 1900, hold: 200, c: 'Lower slowly, no swinging' },
+      { ...base, ...arms(to), e: o.e ?? [-0.6, -0.1, 0.6], bd: [0.7, -0.7, 0], ms: 1100, hold: 350, c: o.c ?? 'Lead with your elbows, stop at shoulder height' }
+    ]
+  };
+};
+const pushdown = (held: Held[], z = 0.1): Move => ({
+  m: ['triceps'], held, still: 1, cam: 34,
+  poses: [
+    { ...stand, l: 10, h: B(0.3, -0.18, z), e: [-0.5, -1, 0.15], ms: 1500, hold: 150, c: 'Let your forearms come up, elbows pinned' },
+    { ...stand, l: 10, h: B(0.17, -0.6, z + 0.03), e: [-0.5, -1, 0.15], ms: 900, hold: 350, c: 'Push down until your arms are straight' }
+  ]
+});
+const overhead = (held: Held[], z: number, base: Pose = stand): Move => ({
+  m: ['triceps'], held, still: 1, cam: 30,
+  poses: [
+    { ...base, h: B(0.02, 0.58, z), e: [1, 0.6, 0.25], bd: [0, -1, 0], ms: 1000, hold: 250, c: 'Straighten your arms overhead' },
+    { ...base, h: B(-0.2, 0.17, z), e: [1, 0.9, 0.25], bd: [-0.25, -1, 0], ms: 1800, hold: 250, c: 'Lower behind your head, elbows pointing up' }
+  ]
+});
+
+/* ------------------------------------------------------------------ */
+/* Back                                                                */
+/* ------------------------------------------------------------------ */
+
+const PULLSEAT: Setting = join({ boxes: [{ c: [0.0, 0.44, 0], h: [0.18, 0.035, 0.17], rot: 0, tone: 3 }], rods: [{ a: [0.02, 0.02, 0], b: [0.02, 0.4, 0], r: 0.028, tone: 0 }, { a: [0.3, 0.62, -0.22], b: [0.3, 0.62, 0.22], r: 0.045, tone: 3 }] });
+const pulldown = (z: number, held: Held[], floor = false): Move => {
+  const body = floor ? { p: [-0.05, 0.565, 0] as V3, fR: ft(0.36, 0.12, 4), fL: { at: [-0.47, 0.16, 0.12] as V3, heel: 60, free: true, out: 0 }, kL: [0.4, -1, 0] as V3 } : { p: [0, 0.585, 0] as V3, f: ft(0.36, 0.16, 8), k: [1, 0.4, 0.1] as V3 };
+  return {
+    m: ['lats', 'biceps'], held, still: 1, cam: 45, set: floor ? undefined : PULLSEAT,
+    poses: [
+      { ...body, l: -4, h: W(0.13, 1.665 - (floor ? 0.02 : 0), z), e: [0.3, -0.5, 1], ms: 1900, hold: 200, c: 'Let your arms go long, under control' },
+      { ...body, l: -15, h: W(0.1, 1.29 - (floor ? 0.03 : 0), z), e: [-0.3, -1, 0.7], ms: 1100, hold: 350, c: 'Pull your elbows down to your ribs' }
+    ]
+  };
+};
+const pullup = (z: number, m: Muscle[]): Move => {
+  const legs = (y: number): Partial<Pose> => ({ f: { at: [-0.3, y, 0.08], heel: 55, free: true, out: 0 }, k: [1, -0.3, 0] });
+  const bar = 2.18;
+  return {
+    m, still: 1, cam: 45, set: pullBar(bar),
+    poses: [
+      { p: [-0.02, 1.13, 0], l: 0, h: W(0, bar, z), ...legs(0.42), e: [0.3, -0.5, 1], ms: 1900, hold: 250, c: 'Lower to a full hang' },
+      { p: [-0.12, 1.585, 0], l: -8, h: W(0, bar, z), ...legs(0.87), e: [-0.1, -1, 0.6], ms: 1200, hold: 300, c: 'Pull until your chin clears the bar' }
+    ]
+  };
+};
+const bentRow = (h0: Hand, h1: Hand, held: Held[], m: Muscle[] = ['lats', 'traps', 'biceps']): Move => ({
+  m, held, still: 1, cam: 32,
+  poses: [
+    { p: [-0.24, 0.87, 0], l: 55, hd: -8, h: h0, e: [-0.6, 0.3, 0.5], f: ft(0, 0.13, 8), ms: 1600, hold: 200, c: 'Hinge forward, back flat, arms long' },
+    { p: [-0.24, 0.87, 0], l: 55, hd: -8, h: h1, e: [-0.7, 0.9, 0.45], f: ft(0, 0.13, 8), ms: 900, hold: 350, c: 'Pull to your belly button, squeeze' }
+  ]
+});
+const supported = (held: Held[], set: Setting): Move => ({
+  m: ['lats', 'traps', 'biceps'], held, set, still: 1, cam: 36,
+  poses: [
+    { p: [-0.1, 0.68, 0], l: 45, f: flip(ft(-0.52, 0.2, 8), { heel: 30 }), k: [1, -0.5, 0.3], h: S(0.05, -0.59, 0.02), e: [-0.6, 0.2, 0.5], ms: 1600, hold: 200, c: 'Chest on the pad, let your arms hang' },
+    { p: [-0.1, 0.68, 0], l: 45, f: flip(ft(-0.52, 0.2, 8), { heel: 30 }), k: [1, -0.5, 0.3], h: S(-0.19, -0.28, 0.08), e: [-0.7, 0.9, 0.5], ms: 900, hold: 400, c: 'Row up and squeeze your shoulder blades' }
+  ]
+});
+const seatedRow = (held: Held[], one = false, floor = false): Move => {
+  const y = floor ? 0.115 : 0.5;
+  const set: Setting = floor ? {} : { boxes: [{ c: [-0.1, 0.37, 0], h: [0.36, 0.035, 0.17], rot: 0, tone: 3 }, { c: [0.79, 0.4, 0], h: [0.02, 0.15, 0.24], rot: 10, tone: 0 }], rods: [{ a: [-0.1, 0.02, 0], b: [-0.1, 0.34, 0], r: 0.028, tone: 0 }] };
+  const feet: Foot = floor ? { at: [0.78, 0.06, 0.11], heel: -75, free: true, out: 0 } : { at: [0.68, 0.34, 0.12], heel: -72, free: true, out: 0 };
+  const far: Hand = one ? W(0.5, y + 0.44, 0.1) : W(0.53, y + 0.42, 0.06);
+  const near: Hand = one ? W(-0.02, y + 0.27, 0.2) : W(0.13, y + 0.25, 0.06);
+  const arms = (h: Hand): Partial<Pose> => (one ? { hR: h, hL: B(0.12, -0.44, 0.2) } : { h });
+  return {
+    m: ['lats', 'traps', 'biceps'], held, set, still: 1, cam: 32,
+    poses: [
+      { p: [0, y, 0], l: 8, f: feet, k: [0, 1, 0.1], ...arms(far), e: [-0.3, -1, 0.3], ms: 1600, hold: 200, c: 'Reach forward, back straight' },
+      { p: [0, y, 0], l: -3, f: feet, k: [0, 1, 0.1], ...arms(near), e: [-1, -0.4, 0.25], ms: 1000, hold: 400, c: 'Pull to your stomach, chest tall' }
+    ]
+  };
+};
+const oneArmRow = (held: Held[]): Move => {
+  // Left knee and hand on the bench, right foot on the floor.
+  const body: Pose = { p: [-0.18, 0.87, 0], l: 78, pl: 74, hd: -10, fR: ft(-0.22, 0.24, 10), fL: { at: [-0.6, 0.5, 0.1], heel: 88, free: true, out: 0 }, kL: [0.5, -1, 0], hL: W(0.36, 0.5, 0.17), eL: [-0.6, 0, 0.6] };
+  return {
+    m: ['lats', 'biceps'], held, still: 1, cam: 30, set: { boxes: [{ c: [0, 0.405, -0.2], h: [0.66, 0.035, 0.15], rot: 0, tone: 3 }], rods: [{ a: [-0.5, 0, -0.2], b: [-0.5, 0.37, -0.2], r: 0.024, tone: 0 }, { a: [0.5, 0, -0.2], b: [0.5, 0.37, -0.2], r: 0.024, tone: 0 }] },
+    poses: [
+      { ...body, hR: S(0.06, -0.61, 0.02), eR: [-0.8, 0.4, 0.2], ms: 1600, hold: 200, c: 'Knee and hand on the bench, arm long' },
+      { ...body, hR: S(-0.27, -0.24, 0.03), eR: [-0.6, 1, 0.15], ms: 900, hold: 350, c: 'Pull towards your hip, back flat' }
+    ]
+  };
+};
+
+/* ------------------------------------------------------------------ */
+/* Kettlebells                                                         */
+/* ------------------------------------------------------------------ */
+
+const wide = ft(0, 0.2, 14);
+/** Bottom of the swing: shins upright, hips above knees, shoulders above hips, bell above knee height. */
+const hike = (one: boolean): Pose => ({
+  p: [-0.27, 0.8, 0], l: 58, hd: -10, f: wide, k: [1, 0, 0.35], bd: [-0.85, -0.45, 0],
+  ...(one ? { hR: ['w', -0.265, 0.645, 0.02] as Hand, hL: S(-0.34, -0.4, 0.22) } : { h: ['w', -0.265, 0.645, 0.03] as Hand }), e: [0.2, -0.5, 0.8]
+});
+const tallPose = (extra: Partial<Pose>): Pose => ({ p: [0.0, 0, 0], l: -2, f: wide, k: [1, 0, 0.3], ...extra });
+const swing = (one: boolean, held: Held[]): Move => ({
+  m: ['glutes', 'hams'], held, still: 1, cam: 26,
+  poses: [
+    { ...hike(one), ms: 620, c: 'Hinge: hips back, bell high between your thighs' },
+    tallPose({ ...(one ? { hR: S(0.605, -0.06, -0.12), hL: S(-0.12, -0.57, 0.12) } : { h: S(0.59, -0.06, -0.16) }), bd: [1, -0.12, 0], e: [0, -1, 0.3], ms: 620, hold: 130, c: 'Snap your hips forward, bell floats to chest height' })
+  ],
+  steps: ['Feet wider than your hips, bell a foot in front of you.', 'Hike it back between your legs like a rugby pass. Shins stay upright.', 'Stand up fast. Your hips throw the bell; your arms only steer it.', 'At the top you are a standing plank: glutes and stomach tight, bell at chest height.', 'Wait for the bell to fall, then fold at the hips again.']
+});
+/** Rack: fist under the chin, elbow on the ribs, bell resting on the outside of the forearm. */
+const rack: Partial<Pose> = { hR: B(0.17, -0.05, 0.18), eR: [0.05, -1, 0.05], bd: [0.2, -0.6, 0.77] };
+const lock: Partial<Pose> = { hR: B(0.0, 0.615, 0.2), eR: [0.2, 0, 1], bd: [-0.6, -0.55, 0.55] };
+const idle: Partial<Pose> = { hL: S(-0.05, -0.59, 0.12) };
+const clean: Pose[] = [
+  { ...hike(true), ms: 700, c: 'Hike the bell back, as in a swing' },
+  tallPose({ p: [-0.04, 0.9, 0], l: 6, hR: S(0.2, -0.42, -0.06), eR: [-0.6, -0.8, 0.5], hL: S(-0.1, -0.58, 0.12), bd: [0.35, -0.94, 0], ms: 380, c: 'Snap your hips, elbow close, bell up your body' }),
+  tallPose({ ...rack, ...idle, l: -1, ms: 330, hold: 350, c: 'Let it roll round into the rack: elbow on ribs, wrist straight' }),
+  tallPose({ p: [-0.04, 0.9, 0], l: 6, hR: S(0.26, -0.42, -0.08), eR: [-0.6, -0.8, 0.5], hL: S(-0.1, -0.58, 0.12), bd: [0.6, -0.8, 0], ms: 380, c: 'Tip it off your arm and let it fall close to you' })
+];
+const FRONT = { f: ft(0, 0.18, 18) };
+const getup: Pose[] = [
+  { p: [0, 0.105, 0], l: -90, hR: W(-0.47, 0.76, 0.2), eR: [0, 0, 1], hL: W(-0.22, 0.05, 0.62), eL: [-1, 0, 0], fR: ft(0.46, 0.2, 8), kR: [0.2, 1, 0.1], fL: { at: [0.8, 0.06, 0.32], heel: -80, free: true, out: 15 }, kL: [0, 1, 0], hd: 10, ms: 1600, hold: 700, c: 'Lie down, arm locked, same-side knee bent' },
+  { p: [0, 0.115, 0], l: -48, pl: -62, side: -14, tw: -22, hd: 6, hR: ['s', 0, 0.62, 0], eR: [0, 0, 1], hL: W(-0.12, 0.05, 0.5), eL: [-1, -0.6, 0.4], fR: ft(0.46, 0.2, 8), kR: [0.2, 1, 0.1], fL: { at: [0.8, 0.06, 0.32], heel: -80, free: true, out: 15 }, kL: [0, 1, 0], ms: 1500, hold: 450, c: 'Punch up and roll onto your elbow' },
+  { p: [0, 0.115, 0], l: -24, pl: -32, side: -10, tw: -16, hR: ['s', 0, 0.62, 0], eR: [0, 0, 1], hL: W(-0.3, 0.06, 0.42), eL: [-1, 0, 0.6], fR: ft(0.46, 0.2, 8), kR: [0.2, 1, 0.1], fL: { at: [0.8, 0.06, 0.32], heel: -80, free: true, out: 15 }, kL: [0, 1, 0], ms: 1200, hold: 450, c: 'Push up onto your hand and sit tall' },
+  { p: [0.04, 0.42, 0], l: -38, pl: -72, side: -20, tw: -12, hR: ['s', 0, 0.62, 0], eR: [0, 0, 1], hL: W(-0.36, 0.06, 0.42), eL: [-1, 0, 0.6], fR: ft(0.46, 0.2, 8), kR: [0.2, 1, 0.1], fL: { at: [0.78, 0.07, 0.3], heel: -70, free: true, out: 15 }, kL: [0, 1, 0], ms: 1200, hold: 350, c: 'Lift your hips off the floor' },
+  { p: [-0.02, 0.5, -0.02], l: 14, pl: 8, side: -46, tw: 0, hd: 0, hR: ['s', 0, 0.62, 0.02], eR: [0, 0, 1], hL: W(-0.12, 0.06, 0.62), eL: [-1, 0, 0.4], fR: ft(0.42, 0.18, 8), kR: [0.6, 1, 0.1], fL: { at: [-0.44, 0.15, 0.14], heel: 62, free: true, out: 0 }, kL: [0.3, -1, 0], ms: 1500, hold: 450, c: 'Sweep your straight leg under and kneel on it' },
+  { p: [0.0, 0.52, 0], l: 0, hR: ['s', 0, 0.62, 0.02], eR: [0, 0, 1], hL: S(-0.05, -0.58, 0.14), fR: ft(0.42, 0.13, 6), kR: [1, 0.5, 0], fL: { at: [-0.44, 0.15, 0.11], heel: 62, free: true, out: 0 }, kL: [0.3, -1, 0], ms: 1200, hold: 450, c: 'Bring your chest up tall, eyes forward' },
+  { p: [0.4, 0, 0], l: 0, hR: ['s', 0, 0.62, 0.02], eR: [0, 0, 1], hL: S(-0.05, -0.59, 0.12), fR: ft(0.42, 0.13, 6), fL: ft(0.42, 0.13, 6), ms: 1500, hold: 700, c: 'Drive through the front foot and stand' }
+];
+/** The way down is the way up, backwards. */
+const back = (a: Pose, c: string): Pose => ({ ...a, c, ms: 1200, hold: 150 });
+
+/* ------------------------------------------------------------------ */
+/* The list                                                            */
+/* ------------------------------------------------------------------ */
+
+const db = (ax: 'r' | 'n', at?: 'R' | 'L'): Held[] => [{ t: 'db', ax, at }];
+const bar: Held[] = [{ t: 'bar' }];
+const kb = (at: 'R' | 'L' | 'LR' | 'mid'): Held[] => [{ t: 'kb', at }];
+const LEGPUSH: Setting = { boxes: [{ c: [-0.3, 0.6, 0], h: [0.045, 0.42, 0.17], rot: 42, tone: 3 }, { c: [0.06, 0.255, 0], h: [0.19, 0.04, 0.17], rot: 18, tone: 3 }], rods: [{ a: [-0.28, 0, 0], b: [-0.24, 0.5, 0], r: 0.035, tone: 0 }, { a: [0.05, 0.05, -0.32], b: [1.0, 1.05, -0.32], r: 0.022, tone: 1 }, { a: [0.05, 0.05, 0.32], b: [1.0, 1.05, 0.32], r: 0.022, tone: 1 }, { a: [1.0, 0, -0.32], b: [1.0, 1.05, -0.32], r: 0.022, tone: 0 }, { a: [1.0, 0, 0.32], b: [1.0, 1.05, 0.32], r: 0.022, tone: 0 }, { a: [-0.28, 0.03, 0], b: [0.1, 0.03, 0], r: 0.03, tone: 0 }] };
+const plankFeet: Foot = { at: [-1.065, 0, 0.09], heel: 78, out: 0 };
+const allFours = { p: [-0.02, 0.53, 0] as V3, l: 82, hd: -4 };
+const kneeDown: Foot = { at: [-0.44, 0.07, 0.1], heel: 172, free: true, out: 0 };
+const supine = { p: [0, 0.105, 0] as V3, l: -90 };
 
 export const MOVES: Record<string, Move> = {
-  'Two-Hand Kettlebell Swing': { view: 'side', bell: 'both', anchor: 'fn', ms: 750, poses: [hingeLow, swingTop] },
-  'Single-Arm Kettlebell Swing': { view: 'side', bell: 'n', anchor: 'fn', ms: 750, poses: [{ ...hingeLow, af: 10, ef: 10 }, { ...swingTop, af: 10, ef: 10 }] },
-  'Kettlebell Clean': {
-    view: 'side', bell: 'n', anchor: 'fn', ms: 700,
-    poses: [{ ...hingeLow, af: 10, ef: 10 }, { t: 4, an: 40, en: 75, af: 6, ef: 6 }, rackN, rackN]
-  },
-  'Kettlebell Sumo Deadlift High Pull': {
-    view: 'side', bell: 'both', anchor: 'fn', ms: 800,
-    poses: [{ t: 40, hn: 70, kn: -14, hf: 70, kf: -14, an: 2, en: 2, af: 2, ef: 2 }, { t: -2, an: 108, en: 250, af: 108, ef: 250 }]
-  },
-  'Kettlebell Single-Leg Romanian Deadlift': {
-    view: 'side', bell: 'n', anchor: 'ff', ms: 1100,
-    poses: [{ hn: -6, kn: -6, af: 4, ef: 4 }, { t: 84, hf: 8, kf: -4, hn: -80, kn: -80, an: 0, en: 0, af: 0, ef: 0 }]
-  },
-  'Kettlebell Goblet Squat': { view: 'side', bell: 'both', anchor: 'fn', ms: 1000, poses: [{ ...goblet }, squatLow] },
-  'Kettlebell Reverse Lunge': {
-    view: 'side', bell: 'both', anchor: 'ff', ms: 900,
-    poses: [{ ...goblet }, { t: 4, hn: -16, kn: -78, hf: 82, kf: -6, ...goblet }]
-  },
-  'Kettlebell Lateral Lunge': {
-    view: 'front', bell: 'both', anchor: 'feet', ms: 900,
+  // ---------------------------------------------------------------- legs
+  'Barbell Back Squat': squat(barBack, ['quads', 'glutes'], bar, { lean: 36 }),
+  'Kettlebell Goblet Squat': squat(goblet, ['quads', 'glutes'], kb('mid'), { lean: 20, low: [-0.17, 0.46], f: ft(0, 0.2, 22) }),
+  'Heel-Elevated Dumbbell Goblet Squat': squat(goblet, ['quads', 'glutes'], [{ t: 'one' }], { lean: 12, low: [-0.12, 0.47], f: { at: [0, 0.045, 0.17], heel: 14, out: 14 }, set: { boxes: [{ c: [-0.03, 0.022, 0], h: [0.05, 0.022, 0.32], rot: 0, tone: 0 }] } }),
+  'Hack Squat or 45° Leg Press': {
+    m: ['quads', 'glutes'], held: [{ t: 'sled', rot: 48 }], set: LEGPUSH, still: 1, cam: 30,
     poses: [
-      { hn: -22, kn: -22, hf: 22, kf: 22, tn: [0, 26], tf: [0, 26] },
-      { t: 10, hn: -58, kn: -6, hf: 52, kf: 52, tn: [0, 26], tf: [0, 26] },
-      { hn: -22, kn: -22, hf: 22, kf: 22, tn: [0, 26], tf: [0, 26] },
-      { t: -10, hn: -52, kn: -52, hf: 58, kf: 6, tn: [0, 26], tf: [0, 26] }
+      { p: [-0.02, 0.4, 0], l: -42, pl: -38, h: W(-0.06, 0.3, 0.27), f: { at: [0.6, 0.97, 0.14], heel: -48, free: true, out: 8 }, k: [-0.2, 1, 0.2], ms: 1300, hold: 250, c: 'Push through your whole foot, do not lock your knees' },
+      { p: [-0.02, 0.4, 0], l: -42, pl: -40, h: W(-0.06, 0.3, 0.27), f: { at: [0.33, 0.7, 0.14], heel: -48, free: true, out: 8 }, k: [-0.4, 1, 0.45], ms: 1900, hold: 200, c: 'Lower until your hips are about to tuck' }
     ]
   },
-  'Kettlebell Thruster': { view: 'side', bell: 'both', anchor: 'fn', ms: 800, poses: [squatLow, { an: 176, en: 180, af: 176, ef: 180 }] },
-  'Kettlebell Goblet Split Squat': {
-    view: 'side', bell: 'both', anchor: 'ff', ms: 1000,
-    poses: [{ hn: -22, kn: -24, hf: 18, kf: -4, ...goblet }, { t: 3, hn: -12, kn: -80, hf: 82, kf: -6, ...goblet }]
+  'Bodyweight Split Squat': split(none, []),
+  'Bodyweight Reverse Lunge': lunge(none, []),
+  'Dumbbell Reverse Lunge': lunge(hang, db('n')),
+  'Kettlebell Reverse Lunge': lunge(goblet, kb('mid')),
+  'Bulgarian Split Squat': bulgarian(none, []),
+  'Dumbbell Bulgarian Split Squat': bulgarian(hang, db('n')),
+  'Kettlebell Bulgarian Split Squat': bulgarian(goblet, kb('mid')),
+  'Barbell Romanian Deadlift': hinge(S(0.0, -0.6, 0.02), ['hams', 'glutes', 'lowback'], bar),
+  'Dumbbell Romanian Deadlift': hinge(S(-0.02, -0.6, 0), ['hams', 'glutes', 'lowback'], db('r')),
+  'Kettlebell Romanian Deadlift': hinge(S(-0.02, -0.58, -0.13), ['hams', 'glutes', 'lowback'], kb('mid')),
+  'Glute Bridge': {
+    m: ['glutes', 'hams'], still: 1, cam: 28, pitch: 10,
+    poses: [
+      { ...FLOORB, h: W(-0.02, 0.05, 0.3), e: [0, -0.3, 1], ms: 1500, hold: 200, c: 'Lower one inch from the floor' },
+      { ...FLOORB, p: [0.05, 0.37, 0], l: -118, pl: -124, hd: 34, h: W(-0.02, 0.05, 0.3), e: [0, -0.3, 1], ms: 1000, hold: 700, c: 'Drive your hips up and squeeze your glutes' }
+    ]
   },
-  'Kettlebell Strict Press': { view: 'side', bell: 'n', anchor: 'fn', ms: 900, poses: [rackN, overN] },
-  'Kettlebell Push Press': {
-    view: 'side', bell: 'n', anchor: 'fn', ms: 450,
-    poses: [rackN, { ...rackN, hn: 24, kn: -18, hf: 24, kf: -18 }, overN, overN, rackN]
+  'Barbell Hip Thrust': {
+    m: ['glutes', 'hams'], held: [{ t: 'hips', bar: true }], still: 1, cam: 30, set: bench(-0.62, 0.16, 0.43),
+    poses: [
+      { p: [-0.12, 0.27, 0], l: -52, pl: -44, hd: 12, h: W(-0.02, 0.39, 0.3), e: [-0.5, -0.4, 1], f: ft(0.42, 0.18, 14), k: [0.3, 1, 0.2], ms: 1600, hold: 200, c: 'Shoulders on the bench, lower your hips' },
+      { p: [-0.03, 0.49, 0], l: -88, pl: -92, hd: 28, h: W(0.05, 0.63, 0.3), e: [-0.5, -0.4, 1], f: ft(0.42, 0.18, 14), k: [0.3, 1, 0.2], ms: 1000, hold: 600, c: 'Drive up until your body is level, chin tucked' }
+    ]
   },
+  'Seated or Lying Leg Curl Machine': {
+    m: ['hams'], held: [{ t: 'roller', side: 'back' }], set: seat(-0.12, 0.62, 12, 0.4), still: 1, cam: 30,
+    poses: [
+      { p: [0.02, 0.725, 0], l: -8, h: W(0.1, 0.66, 0.24), f: { at: [0.83, 0.62, 0.1], heel: -70, free: true, out: 0 }, k: [0, 1, 0], ms: 2000, hold: 200, c: 'Slow on the way back' },
+      { p: [0.02, 0.725, 0], l: -8, h: W(0.1, 0.66, 0.24), f: { at: [0.27, 0.35, 0.1], heel: -5, free: true, out: 0 }, k: [1, 1, 0], ms: 1100, hold: 350, c: 'Curl your heels under the seat' }
+    ]
+  },
+  'Leg Extension Machine': {
+    m: ['quads'], held: [{ t: 'roller', side: 'front' }], set: seat(-0.12, 0.62, 12, 0.4), still: 1, cam: 30,
+    poses: [
+      { p: [0.02, 0.725, 0], l: -8, h: W(0.1, 0.66, 0.24), f: { at: [0.4, 0.29, 0.1], heel: 5, free: true, out: 0 }, k: [1, 1, 0], ms: 2000, hold: 200, c: 'Lower under control' },
+      { p: [0.02, 0.725, 0], l: -8, h: W(0.1, 0.66, 0.24), f: { at: [0.85, 0.68, 0.1], heel: -65, free: true, out: 0 }, k: [0, 1, 0], ms: 1100, hold: 700, c: 'Straighten your legs and pause' }
+    ]
+  },
+  'Sliding Floor Hamstring Curl': {
+    m: ['hams', 'glutes'], still: 0, cam: 28, pitch: 10, set: { boxes: [] },
+    poses: [
+      { ...supine, p: [0.04, 0.36, 0], l: -118, pl: -122, hd: 34, h: W(-0.05, 0.05, 0.32), e: [0, -0.3, 1], f: { at: [0.42, 0.085, 0.11], heel: -10, free: true, out: 0 }, k: [0.2, 1, 0], ms: 1300, hold: 300, c: 'Pull your heels in, hips high' },
+      { ...supine, p: [-0.02, 0.24, 0], l: -105, pl: -108, hd: 20, h: W(-0.05, 0.05, 0.32), e: [0, -0.3, 1], f: { at: [0.76, 0.07, 0.11], heel: -38, free: true, out: 0 }, k: [0.2, 1, 0], ms: 2000, hold: 150, c: 'Slide your heels away slowly, hips stay up' }
+    ]
+  },
+  'Dumbbell Step-Up': {
+    m: ['quads', 'glutes'], held: db('n'), set: step(0.44, 0.38, 0.2), still: 0, cam: 40,
+    poses: [
+      { ...hang, p: [0.06, 0.93, 0], l: 14, fR: { at: [0.36, 0.38, 0.11], out: 4 }, fL: flip(ft(0, 0.11, 4), { heel: 14 }), ms: 1500, hold: 250, c: 'Whole foot on the step, lean in slightly' },
+      { ...hang, p: [0.36, 1.29, 0], l: 3, fR: { at: [0.36, 0.38, 0.11], out: 4 }, fL: { at: [0.33, 0.38, 0.11], out: 4 }, ms: 1200, hold: 300, c: 'Drive through the top foot to stand' }
+    ]
+  },
+  'Standing Calf Raise': {
+    m: ['calves'], still: 1, cam: 30, set: step(0.2, 0.13, 0.12),
+    poses: [
+      { p: [0.06, 0, 0], l: 1, h: S(0.02, -0.6, 0.06), f: { at: [0, 0.13, 0.1], heel: -22, out: 0 }, k: [1, 0, 0], ms: 1600, hold: 450, c: 'Drop your heels and pause' },
+      { p: [0.09, 0, 0], l: 1, h: S(0.02, -0.6, 0.06), f: { at: [0, 0.13, 0.1], heel: 42, out: 0 }, k: [1, 0, 0], ms: 1000, hold: 600, c: 'Rise onto your toes and pause' }
+    ]
+  },
+  'Back Extension': {
+    m: ['lowback', 'glutes', 'hams'], still: 1, cam: 30, set: { boxes: [{ c: [0.03, 0.72, 0], h: [0.045, 0.17, 0.17], rot: 40, tone: 3 }], rods: [{ a: [0.05, 0, 0], b: [0.05, 0.66, 0], r: 0.03, tone: 0 }, { a: [-0.72, 0.03, 0], b: [0.25, 0.03, 0], r: 0.03, tone: 0 }, { a: [-0.56, 0.25, -0.2], b: [-0.56, 0.25, 0.2], r: 0.045, tone: 3 }, { a: [-0.6, 0.03, 0], b: [-0.56, 0.25, 0], r: 0.025, tone: 0 }] },
+    poses: [
+      { p: [-0.135, 0.91, 0], l: 118, pl: 88, hd: 0, h: B(0.11, -0.12, -0.08), e: [0, -0.6, 1], f: { at: [-0.68, 0.24, 0.1], heel: 38, free: true, out: 0 }, k: [1, 0.5, 0], ms: 2000, hold: 200, c: 'Fold at the hips, back flat' },
+      { p: [-0.135, 0.91, 0], l: 42, pl: 42, hd: 0, h: B(0.11, -0.12, -0.08), e: [0, -0.6, 1], f: { at: [-0.68, 0.24, 0.1], heel: 38, free: true, out: 0 }, k: [1, 0.5, 0], ms: 1300, hold: 450, c: 'Rise until your body is straight, no further' }
+    ]
+  },
+  'Superman Hold': {
+    m: ['lowback', 'glutes'], still: 1, cam: 30, pitch: 12,
+    poses: [
+      { p: [0, 0.13, 0], l: 86, pl: 90, hd: -12, h: W(1.04, 0.075, 0.2), e: [0, 1, 0.4], f: { at: [-0.84, 0.085, 0.12], heel: 168, free: true, out: 0 }, k: [0, -1, 0], ms: 1000, hold: 400, c: 'Lie face down, arms ahead' },
+      { p: [0, 0.115, 0], l: 72, pl: 88, hd: 4, h: W(1.0, 0.42, 0.2), e: [0, 1, 0.4], f: { at: [-0.815, 0.27, 0.12], heel: 172, free: true, out: 0 }, k: [0, -1, 0], ms: 1000, hold: 1800, c: 'Lift arms and legs together, and hold' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- chest
+  'Barbell Bench Press': press(['chest', 'triceps'], bar, 0.36),
+  'Close-Grip Bench Press': press(['triceps', 'chest'], bar, 0.2, { e: [0.9, -0.7, 0.35], low: [-0.32, 0.735], c: ['Press up, hands shoulder width', 'Lower to your lower chest, elbows tucked'] }),
+  'Dumbbell Bench Press': press(['chest', 'triceps'], db('r'), 0.36, { top: 0.2, low: [-0.38, 0.72] }),
   'Kettlebell Floor Press': {
-    view: 'side', bell: 'n', anchor: 'pelvis', ms: 900,
-    poses: [{ ...lying, an: 0, en: 180, af: -20, ef: -85 }, { ...lying, an: 180, en: 180, af: -20, ef: -85 }]
-  },
-  'Push-Up on Kettlebells': {
-    view: 'side', bell: 'two', anchor: 'fn', ms: 900, x: 30,
-    poses: [plank, { ...plank, t: 88, an: -95, en: 12, af: -95, ef: 12 }]
-  },
-  'Kettlebell Clean and Press': {
-    view: 'side', bell: 'n', anchor: 'fn', ms: 700,
-    poses: [{ ...hingeLow, af: 10, ef: 10 }, { t: 4, an: 40, en: 75, af: 6, ef: 6 }, rackN, overN, rackN]
-  },
-  'Kettlebell Bent-Over Row': {
-    view: 'side', bell: 'n', anchor: 'fn', ms: 800,
-    poses: [{ t: 68, hn: 20, kn: -10, hf: 20, kf: -10, an: 0, en: 0, af: 40, ef: 30 }, { t: 68, hn: 20, kn: -10, hf: 20, kf: -10, an: -62, en: 8, af: 40, ef: 30 }]
-  },
-  'Kettlebell High Pull': { view: 'side', bell: 'n', anchor: 'fn', ms: 750, poses: [{ ...hingeLow, af: 10, ef: 10 }, { t: -2, an: 100, en: 205, af: 8, ef: 8 }] },
-  'Kettlebell Renegade Row': {
-    view: 'side', bell: 'two', anchor: 'fn', ms: 800, x: 30,
-    poses: [plank, { ...plank, an: -80, en: 2 }, plank, { ...plank, af: -80, ef: 2 }]
-  },
-  'Kettlebell Gorilla Row': {
-    view: 'side', bell: 'two', anchor: 'fn', ms: 800,
+    m: ['chest', 'triceps'], held: kb('R'), still: 0, cam: 40, pitch: 16,
     poses: [
-      { t: 78, hn: 42, kn: -16, hf: 42, kf: -16, an: 2, en: 2, af: 2, ef: 2 },
-      { t: 78, hn: 42, kn: -16, hf: 42, kf: -16, an: -62, en: 6, af: 2, ef: 2 },
-      { t: 78, hn: 42, kn: -16, hf: 42, kf: -16, an: 2, en: 2, af: 2, ef: 2 },
-      { t: 78, hn: 42, kn: -16, hf: 42, kf: -16, an: 2, en: 2, af: -62, ef: 6 }
+      { ...FLOORB, hR: W(-0.45, 0.72, 0.2), eR: [0.5, -0.5, 1], hL: W(-0.3, 0.05, 0.72), eL: [-1, 0, 0], bd: [-0.25, -0.75, 0.6], ms: 1000, hold: 250, c: 'Press straight up, wrist straight' },
+      { ...FLOORB, hR: W(-0.34, 0.385, 0.4), eR: [0.5, -0.8, 0.8], hL: W(-0.3, 0.05, 0.72), eL: [-1, 0, 0], bd: [-0.1, -0.62, 0.78], ms: 1800, hold: 300, c: 'Lower until your upper arm rests on the floor' }
     ]
   },
-  'Kettlebell Snatch': { view: 'side', bell: 'n', anchor: 'fn', ms: 750, poses: [{ ...hingeLow, af: 10, ef: 10 }, { t: 2, an: 120, en: 150, af: 8, ef: 8 }, overN, overN] },
-  'Kettlebell Halo': {
-    view: 'front', bell: 'both', anchor: 'feet', ms: 600,
+  'Machine Chest Press': {
+    m: ['chest', 'triceps'], held: [{ t: 'lever', from: [0.5, 1.75, 0.42] }], set: seat(-0.12, 0.44, 6, 0.42), still: 1, cam: 40,
     poses: [
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [0, 10], tf: [0, 10] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [-24, -22], tf: [-24, -22] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [0, -44], tf: [0, -44] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [24, -22], tf: [24, -22] }
+      { ...sitBody, h: B(0.17, -0.14, 0.32), e: [-1, -0.5, 1], ms: 1800, hold: 200, c: 'Let the handles come back to your chest' },
+      { ...sitBody, h: B(0.6, -0.12, 0.24), e: [-0.5, -0.6, 1], ms: 1000, hold: 250, c: 'Press forward, shoulder blades on the pad' }
     ]
   },
-  'Kettlebell Russian Twist': {
-    view: 'front', bell: 'both', anchor: 'pelvis', ms: 650,
+  'Incline Dumbbell Press': incline(db('r'), 0.34),
+  'Incline Smith Machine Press': { ...incline(bar, 0.34), set: join(INCL, { rods: [{ a: [-0.22, 0, 0.62], b: [-0.22, 1.95, 0.62], r: 0.02, tone: 1 }, { a: [-0.22, 0, -0.62], b: [-0.22, 1.95, -0.62], r: 0.02, tone: 1 }] }) },
+  'Dumbbell Chest Fly': {
+    m: ['chest'], held: db('n'), set: FLAT, still: 1, cam: 62, pitch: 16,
     poses: [
-      { t: -14, hn: -128, kn: -20, hf: 128, kf: 20, tn: [-30, 34], tf: [-30, 34] },
-      { t: 14, hn: -128, kn: -20, hf: 128, kf: 20, tn: [30, 34], tf: [30, 34] }
+      { ...benchBody, h: W(-0.45, 1.1, 0.1), e: [0, 0, 1], ms: 1200, hold: 250, c: 'Hug the dumbbells together over your chest' },
+      { ...benchBody, h: W(-0.42, 0.66, 0.72), e: [0, -1, 0.5], ms: 2000, hold: 200, c: 'Open wide, elbows soft, feel the stretch' }
     ]
   },
-  'Kettlebell Farmer March': {
-    view: 'side', bell: 'two', anchor: 'pelvis', ms: 500,
-    poses: [{ hn: 82, kn: 2 }, {}, { hf: 82, kf: 2 }, {}]
-  },
-  'Kettlebell Windmill': {
-    view: 'front', bell: 'n', anchor: 'feet', ms: 1200,
-    poses: [{ hn: -16, kn: -16, hf: 16, kf: 16, an: 180, en: 180, af: 6, ef: 6 }, { t: 58, hn: -16, kn: -16, hf: 16, kf: 16, an: 180, en: 180, af: 2, ef: 2 }]
-  },
-  'Kettlebell Around the World': {
-    view: 'front', bell: 'both', anchor: 'feet', ms: 550,
+  'Cable Chest Fly': {
+    m: ['chest'], held: [{ t: 'cable', from: [-0.35, 1.5, 1.05], to: 'each' }], still: 1, cam: 62,
     poses: [
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [-30, 52], tf: [-30, 52] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [0, 62], tf: [0, 62] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [30, 52], tf: [30, 52] },
-      { hn: -8, kn: -8, hf: 8, kf: 8, tn: [0, 62], tf: [0, 62] }
+      { p: [0.02, 0.86, 0], l: 8, fR: ft(0.3, 0.1, 4), fL: flip(ft(-0.28, 0.1, 4), { heel: 14 }), h: B(0.1, -0.06, 0.72), e: [-0.6, -0.5, 0.8], ms: 1900, hold: 200, c: 'Open until your hands are level with your chest' },
+      { p: [0.02, 0.86, 0], l: 8, fR: ft(0.3, 0.1, 4), fL: flip(ft(-0.28, 0.1, 4), { heel: 14 }), h: B(0.54, -0.12, 0.05), e: [0, -0.3, 1], ms: 1100, hold: 350, c: 'Bring your hands together, squeeze your chest' }
     ]
   },
-  'Kettlebell Romanian Deadlift': {
-    view: 'side', bell: 'both', anchor: 'fn', ms: 1000,
-    poses: [{ an: 2, en: 2, af: 2, ef: 2 }, { t: 70, hn: 12, kn: -6, hf: 12, kf: -6, an: 0, en: 0, af: 0, ef: 0 }]
+  'High-to-Low Cable Fly': {
+    m: ['chest'], held: [{ t: 'cable', from: [-0.35, 2.05, 1.0], to: 'each' }], still: 1, cam: 62,
+    poses: [
+      { p: [0.02, 0.86, 0], l: 12, fR: ft(0.3, 0.1, 4), fL: flip(ft(-0.28, 0.1, 4), { heel: 14 }), h: B(0.12, 0.08, 0.7), e: [-0.6, -0.3, 0.8], ms: 1900, hold: 200, c: 'Start high and wide, elbows soft' },
+      { p: [0.02, 0.86, 0], l: 12, fR: ft(0.3, 0.1, 4), fL: flip(ft(-0.28, 0.1, 4), { heel: 14 }), h: B(0.34, -0.5, 0.05), e: [0, -0.1, 1], ms: 1100, hold: 350, c: 'Sweep down to the front of your hips' }
+    ]
   },
-  'Kettlebell Curl': { view: 'side', bell: 'n', anchor: 'fn', ms: 800, poses: [{ an: 4, en: 4, af: 4, ef: 4 }, { an: 6, en: 150, af: 4, ef: 4 }] },
-  'Kettlebell Overhead Triceps Extension': {
-    view: 'side', bell: 'both', anchor: 'fn', ms: 900,
-    poses: [{ an: 172, en: 180, af: 172, ef: 180 }, { an: 172, en: 320, af: 172, ef: 320 }]
+  'Pec Deck Chest Fly': {
+    m: ['chest'], held: [{ t: 'lever', from: [-0.05, 1.86, 0.2] }], set: SEATB, still: 1, cam: 58,
+    poses: [
+      { ...sitBody, h: B(0.1, -0.08, 0.72), e: [-0.6, -0.6, 0.6], ms: 1900, hold: 200, c: 'Let the arms open, chest tall' },
+      { ...sitBody, h: B(0.54, -0.08, 0.07), e: [0, -0.3, 1], ms: 1100, hold: 350, c: 'Squeeze the handles together' }
+    ]
   },
-  'Kettlebell Front Raise': { view: 'side', bell: 'both', anchor: 'fn', ms: 900, poses: [{ an: 6, en: 6, af: 6, ef: 6 }, { an: 92, en: 92, af: 92, ef: 92 }] }
+  'Push-Up': pushup(),
+  'Wide Push-Up': pushup({ hz: 0.38, hx: 0.38, m: ['chest'], e: [-0.4, 0.4, 1] }),
+  'Diamond Push-Up': pushup({ hz: 0.05, hx: 0.3, m: ['triceps', 'chest'], e: [-1, 0.2, 0.75] }),
+  'Feet-Elevated Push-Up': pushup({ fy: 0.4, m: ['chest', 'delts'] }),
+  'Pike Push-Up': {
+    m: ['delts', 'triceps'], still: 1, cam: 30, pitch: 10,
+    poses: [
+      { p: [-0.16, 0.86, 0], l: 138, pl: 112, h: W(0.44, 0.075, 0.24), e: [-0.5, 0.3, 1], hd: 0, f: { at: [-0.52, 0, 0.1], heel: 48, out: 0 }, k: [1, 0, 0], ms: 1000, hold: 250, c: 'Hips high, push the floor away' },
+      { p: [-0.06, 0.74, 0], l: 146, pl: 120, h: W(0.44, 0.075, 0.24), e: [-1, 0.4, 0.8], hd: -14, f: { at: [-0.52, 0, 0.1], heel: 56, out: 0 }, k: [1, 0, 0], ms: 1700, hold: 200, c: 'Lower your head towards the floor' }
+    ]
+  },
+  'Chest Dips': {
+    m: ['chest', 'triceps'], set: dipBars(1.14), still: 1, cam: 36,
+    poses: [
+      { p: [-0.12, 1.19, 0], l: 18, h: W(0, 1.14, 0.27), e: [-1, 0, 0.7], f: { at: [-0.5, 0.62, 0.08], heel: 55, free: true, out: 0 }, k: [1, -0.4, 0], ms: 1000, hold: 250, c: 'Push up until your arms are straight' },
+      { p: [-0.22, 0.89, 0], l: 32, h: W(0, 1.14, 0.27), e: [-1, 0.4, 0.8], f: { at: [-0.58, 0.32, 0.08], heel: 55, free: true, out: 0 }, k: [1, -0.4, 0], ms: 1900, hold: 200, c: 'Lean forward, lower until shoulders meet elbows' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- triceps
+  'Triceps Dips': {
+    m: ['triceps'], set: dipBars(1.14, 0.24), still: 1, cam: 34,
+    poses: [
+      { p: [-0.01, 1.2, 0], l: 2, h: W(0, 1.14, 0.24), e: [-1, 0, 0.1], f: { at: [-0.3, 0.55, 0.08], heel: 50, free: true, out: 0 }, k: [1, -0.4, 0], ms: 1000, hold: 250, c: 'Push up until your arms are straight' },
+      { p: [0.03, 0.91, 0], l: 6, h: W(0, 1.14, 0.24), e: [-1, 0.3, 0.1], f: { at: [-0.26, 0.26, 0.08], heel: 50, free: true, out: 0 }, k: [1, -0.4, 0], ms: 1900, hold: 200, c: 'Stay upright, elbows straight back' }
+    ]
+  },
+  'Bench Dips': {
+    m: ['triceps'], still: 1, cam: 28, set: { boxes: [{ c: [-0.32, 0.405, 0], h: [0.16, 0.035, 0.44], rot: 0, tone: 3 }], rods: [{ a: [-0.32, 0, 0.3], b: [-0.32, 0.37, 0.3], r: 0.024, tone: 0 }, { a: [-0.32, 0, -0.3], b: [-0.32, 0.37, -0.3], r: 0.024, tone: 0 }] },
+    poses: [
+      { p: [-0.02, 0.51, 0], l: -2, h: W(-0.18, 0.47, 0.24), e: [-1, 0, 0.1], f: ft(0.5, 0.12, 4), k: [0.6, 1, 0], ms: 1000, hold: 250, c: 'Push up, hips close to the bench' },
+      { p: [0.05, 0.26, 0], l: -6, h: W(-0.18, 0.47, 0.24), e: [-1, 0.3, 0.1], f: ft(0.5, 0.12, 4), k: [0.4, 1, 0], ms: 1800, hold: 200, c: 'Bend your elbows to 90 degrees, no deeper' }
+    ]
+  },
+  'Cable Triceps Pressdown': pushdown([{ t: 'cable', from: [0.42, 2.0, 0], to: 'mid', grip: 'bar' }], 0.12),
+  'Band Triceps Pressdown': pushdown([{ t: 'band', from: [0.42, 2.0, 0], to: 'mid', grip: 'none' }], 0.1),
+  'Overhead Rope Triceps Extension': {
+    m: ['triceps'], held: [{ t: 'cable', from: [-0.75, 0.75, 0], to: 'mid', grip: 'rope' }], still: 1, cam: 28,
+    poses: [
+      { p: [0.05, 0.85, 0], l: 24, fR: ft(0.34, 0.11, 4), fL: flip(ft(-0.24, 0.11, 4), { heel: 16 }), h: B(-0.2, 0.19, 0.09), e: [1, 0.8, 0.25], ms: 1800, hold: 200, c: 'Hands behind your head, elbows forward' },
+      { p: [0.05, 0.85, 0], l: 24, fR: ft(0.34, 0.11, 4), fL: flip(ft(-0.24, 0.11, 4), { heel: 16 }), h: B(0.16, 0.56, 0.14), e: [1, -0.2, 0.3], ms: 1000, hold: 350, c: 'Straighten your arms up and forward' }
+    ]
+  },
+  'Dumbbell Overhead Triceps Extension': overhead([{ t: 'one' }], 0.045),
+  'Kettlebell Overhead Triceps Extension': overhead(kb('mid'), 0.055),
+  'Band Overhead Triceps Extension': overhead([{ t: 'band', from: [-0.1, 0.02, 0], to: 'mid', grip: 'none' }], 0.09),
+  'Dumbbell Skull Crusher': {
+    m: ['triceps'], held: db('n'), set: FLAT, still: 1, cam: 34, pitch: 12,
+    poses: [
+      { ...benchBody, h: W(-0.52, 1.13, 0.17), e: [0.2, 1, 0.1], ms: 1000, hold: 250, c: 'Straighten your arms over your shoulders' },
+      { ...benchBody, h: W(-0.8, 0.77, 0.17), e: [0.25, 1, 0.05], ms: 1900, hold: 200, c: 'Bend only your elbows, lower beside your head' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- shoulders
+  'Overhead Barbell Press': shoulderPress(bar, false, { low: B(0.12, -0.02, 0.27), z: 0.27 }),
+  'Seated Dumbbell Shoulder Press': shoulderPress(db('r'), true),
+  'Machine Shoulder Press': shoulderPress([{ t: 'lever', from: [-0.32, 1.3, 0.45] }], true, { low: B(0.09, 0.1, 0.33), z: 0.27 }),
+  'Kettlebell Shoulder Press': {
+    m: ['delts', 'triceps'], held: kb('R'), still: 1, cam: 48,
+    poses: [
+      { p: [0, 0, 0], l: -1, f: ft(0, 0.14, 8), ...rack, ...idle, ms: 1700, hold: 300, c: 'Back to the rack, elbow on your ribs' },
+      { p: [0, 0, 0], l: -1, f: ft(0, 0.14, 8), ...lock, ...idle, ms: 1200, hold: 400, c: 'Press straight up, glutes tight, ribs down' }
+    ]
+  },
+  'Arnold Press': {
+    m: ['delts', 'triceps'], held: db('r'), set: SEATB, still: 1, cam: 50,
+    poses: [
+      { ...sitBody, h: B(0.24, 0.0, 0.1), e: [0.3, -1, 0.05], ms: 1800, hold: 200, c: 'Start with your palms facing you' },
+      { ...sitBody, h: B(0.1, 0.17, 0.35), e: [0.05, -1, 0.5], ms: 900, c: 'Open your elbows and turn your palms forward' },
+      { ...sitBody, h: B(0.02, 0.6, 0.2), e: [0.1, -0.3, 1], ms: 900, hold: 300, c: 'Press overhead' },
+      { ...sitBody, h: B(0.1, 0.17, 0.35), e: [0.05, -1, 0.5], ms: 1000, c: 'Lower and turn back in' }
+    ]
+  },
+  'Dumbbell Lateral Raise': raise(S(0.04, -0.6, 0.08), S(0.1, 0.0, 0.58), ['delts'], db('n')),
+  'Seated Dumbbell Lateral Raise': raise(S(0.02, -0.52, 0.16), S(0.1, 0.0, 0.58), ['delts'], db('n'), { base: { ...sitBody, l: 0 }, set: seat(-0.12, 0.44, 0, 0) }),
+  'Cable Lateral Raise': raise(S(0.1, -0.58, -0.02), S(0.1, 0.0, 0.58), ['delts'], [{ t: 'cable', from: [0.05, 0.1, -0.85], to: 'R' }], { one: true }),
+  'Single-Arm Cable Lateral Raise': raise(S(0.1, -0.58, -0.02), S(0.1, 0.0, 0.58), ['delts'], [{ t: 'cable', from: [0.05, 0.1, -0.85], to: 'R' }], { one: true }),
+  'Band Lateral Raise': raise(S(0.04, -0.6, 0.06), S(0.1, 0.0, 0.58), ['delts'], [{ t: 'band', from: [0.05, 0.01, 0.12], to: 'each', grip: 'none' }]),
+  'Dumbbell Front Raise': raise(S(0.14, -0.59, -0.02), S(0.6, 0.06, -0.02), ['delts'], db('r'), { cam: 34, c: 'Raise to eye level, arms nearly straight' }),
+  'Kettlebell Front Raise': raise(S(0.14, -0.57, -0.14), S(0.58, 0.06, -0.14), ['delts'], kb('mid'), { cam: 34, c: 'Raise to eye level, arms nearly straight' }),
+  'Cable Front Raise': raise(S(0.1, -0.59, -0.02), S(0.6, 0.06, -0.02), ['delts'], [{ t: 'cable', from: [-0.7, 0.1, 0], to: 'mid', grip: 'bar' }], { cam: 34, c: 'Raise to eye level, arms nearly straight' }),
+  'Band Front Raise': raise(S(0.14, -0.59, 0), S(0.6, 0.06, 0), ['delts'], [{ t: 'band', from: [0.05, 0.01, 0.12], to: 'each', grip: 'none' }], { cam: 34, c: 'Raise to eye level, arms nearly straight' }),
+  'Cable Face Pull': {
+    m: ['reardelts', 'traps'], held: [{ t: 'cable', from: [1.0, 1.62, 0], to: 'mid', grip: 'rope' }], still: 1, cam: 52,
+    poses: [
+      { p: [0, 0, 0], l: -3, f: ft(0, 0.13, 6), h: S(0.59, 0.06, -0.12), e: [0, -0.4, 1], ms: 1700, hold: 200, c: 'Reach towards the cable' },
+      { p: [0, 0, 0], l: -5, f: ft(0, 0.13, 6), h: B(0.15, 0.14, 0.27), e: [-0.5, 0.15, 1], ms: 1000, hold: 500, c: 'Pull to your forehead, elbows high and wide' }
+    ]
+  },
+  'Dumbbell Rear Delt Fly': {
+    m: ['reardelts', 'traps'], held: db('n'), still: 1, cam: 55,
+    poses: [
+      { p: [-0.25, 0.86, 0], l: 66, hd: -8, f: ft(0, 0.13, 8), h: S(0.04, -0.58, -0.05), e: [0, 0.3, 1], ms: 1800, hold: 200, c: 'Hinge forward, arms hanging' },
+      { p: [-0.25, 0.86, 0], l: 66, hd: -8, f: ft(0, 0.13, 8), h: S(0.12, -0.02, 0.57), e: [-0.4, 0.8, 0.4], ms: 1100, hold: 400, c: 'Open your arms wide, squeeze your upper back' }
+    ]
+  },
+  'Band Pull-Apart': {
+    m: ['reardelts', 'traps'], held: [{ t: 'apart' }], still: 1, cam: 58,
+    poses: [
+      { ...stand, h: S(0.6, -0.04, -0.06), e: [0, -0.4, 1], ms: 1700, hold: 200, c: 'Arms out in front at chest height' },
+      { ...stand, h: S(0.16, -0.06, 0.58), e: [-0.6, -0.4, 0.5], ms: 1100, hold: 500, c: 'Pull the band apart to your chest' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- biceps
+  'Standing Dumbbell Curl': curl(db('r')),
+  'EZ-Bar Curl': curl([{ t: 'bar', half: 0.6, plate: 0.13 }]),
+  'Cable Curl': curl([{ t: 'cable', from: [0.55, 0.1, 0], to: 'mid', grip: 'bar' }], { cam: 32 }),
+  'Rope Hammer Curl': curl([{ t: 'cable', from: [0.55, 0.1, 0], to: 'mid', grip: 'rope' }], { cam: 32, m: ['biceps', 'forearms'], low: S(0.12, -0.58, -0.07), high: S(0.24, -0.12, -0.09) }),
+  'Band Curl': curl([{ t: 'band', from: [0.05, 0.01, 0.12], to: 'each', grip: 'none' }]),
+  'Band Hammer Curl': curl([{ t: 'band', from: [0.05, 0.01, 0.12], to: 'each', grip: 'none' }], { m: ['biceps', 'forearms'] }),
+  'Dumbbell Hammer Curl': curl(db('n'), { m: ['biceps', 'forearms'] }),
+  'Kettlebell Curl': curl(kb('mid'), { low: S(0.12, -0.57, -0.13), high: S(0.25, -0.12, -0.14) }),
+  'Kettlebell Hammer Curl': curl(kb('LR'), { m: ['biceps', 'forearms'], low: S(0.04, -0.6, 0.06), high: S(0.22, -0.14, 0.07) }),
+  'Incline Dumbbell Curl': curl(db('r'), { base: { ...inclBody, l: -42, pl: -30 }, set: seat(-0.12, 0.44, 42, 0.42), low: S(-0.02, -0.6, 0.05), high: S(0.24, -0.15, 0.05), cam: 40 }),
+  'Machine Preacher Curl': curl([{ t: 'bar', half: 0.36, plate: 0 }], {
+    base: { p: [-0.02, 0.575, 0], l: 12, f: ft(0.4, 0.19, 10), k: [1, 0.3, 0.2] }, low: S(0.46, -0.38, -0.02), high: S(0.38, 0.03, -0.02), e: [0.5, -1, 0.05], cam: 34,
+    set: { boxes: [{ c: [0.0, 0.445, 0], h: [0.19, 0.035, 0.16], rot: 0, tone: 3 }, { c: [0.345, 0.755, 0], h: [0.035, 0.17, 0.24], rot: 38, tone: 3 }], rods: [{ a: [0, 0, 0], b: [0, 0.41, 0], r: 0.028, tone: 0 }, { a: [0.32, 0, 0], b: [0.32, 0.7, 0], r: 0.028, tone: 0 }] }
+  }),
+  'Concentration Curl': {
+    m: ['biceps'], held: db('r', 'R'), set: bench(-0.08, 0.3), still: 1, cam: 50,
+    poses: [
+      { p: [-0.05, 0.545, 0], l: 42, hd: 4, f: ft(0.36, 0.33, 24), k: [1, 0.2, 0.75], hR: W(0.33, 0.3, 0.14), eR: [-0.5, -0.5, 0.6], hL: W(0.3, 0.6, 0.3), eL: [-0.3, 0.6, 1], ms: 1900, hold: 200, c: 'Elbow against your inner thigh, arm long' },
+      { p: [-0.05, 0.545, 0], l: 42, hd: 4, f: ft(0.36, 0.33, 24), k: [1, 0.2, 0.75], hR: W(0.43, 0.78, 0.1), eR: [-0.2, -1, 0.35], hL: W(0.3, 0.6, 0.3), eL: [-0.3, 0.6, 1], ms: 1100, hold: 400, c: 'Curl towards your shoulder and squeeze' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- back
+  'Lat Pulldown': pulldown(0.4, [{ t: 'cable', from: [0.13, 2.3, 0], to: 'mid', grip: 'bar', post: false }]),
+  'Close-Grip Lat Pulldown': pulldown(0.11, [{ t: 'cable', from: [0.13, 2.3, 0], to: 'mid', grip: 'bar', post: false }]),
+  'Band Lat Pulldown': pulldown(0.26, [{ t: 'band', from: [0.22, 2.15, 0], to: 'mid', grip: 'none' }], true),
+  'Straight-Arm Cable Pulldown': {
+    m: ['lats'], held: [{ t: 'cable', from: [0.85, 2.0, 0], to: 'mid', grip: 'bar' }], still: 1, cam: 32,
+    poses: [
+      { p: [-0.1, 0.89, 0], l: 24, hd: -8, f: ft(0, 0.13, 8), h: S(0.52, 0.31, 0), e: [0, -0.6, 1], ms: 1800, hold: 200, c: 'Arms long and high, hips back' },
+      { p: [-0.1, 0.89, 0], l: 20, hd: -8, f: ft(0, 0.13, 8), h: S(0.1, -0.6, 0), e: [-0.3, -0.4, 1], ms: 1100, hold: 400, c: 'Sweep the bar down to your thighs' }
+    ]
+  },
+  'Band Straight-Arm Pulldown': {
+    m: ['lats'], held: [{ t: 'band', from: [0.85, 2.0, 0], to: 'mid', grip: 'none' }], still: 1, cam: 32, set: post(0.87, 2.05),
+    poses: [
+      { p: [-0.1, 0.89, 0], l: 24, hd: -8, f: ft(0, 0.13, 8), h: S(0.52, 0.31, 0), e: [0, -0.6, 1], ms: 1800, hold: 200, c: 'Arms long and high, hips back' },
+      { p: [-0.1, 0.89, 0], l: 20, hd: -8, f: ft(0, 0.13, 8), h: S(0.1, -0.6, 0), e: [-0.3, -0.4, 1], ms: 1100, hold: 400, c: 'Sweep your hands down to your thighs' }
+    ]
+  },
+  'Pull-Up': pullup(0.33, ['lats', 'biceps']),
+  'Chin-Up': pullup(0.17, ['lats', 'biceps']),
+  'Dumbbell Pullover': {
+    m: ['lats', 'chest'], held: [{ t: 'one' }], set: FLAT, still: 1, cam: 32, pitch: 10,
+    poses: [
+      { ...benchBody, h: W(-0.45, 1.1, 0.045), e: [0, 0, 1], bd: [0, 1, 0], ms: 1300, hold: 250, c: 'Pull back over your chest' },
+      { ...benchBody, h: W(-1.04, 0.71, 0.045), e: [0, 0.3, 1], bd: [-0.8, -0.6, 0], ms: 2000, hold: 200, c: 'Lower behind your head, elbows soft' }
+    ]
+  },
+  'Chest-Supported Machine Row': supported([{ t: 'lever', from: [0.62, 0.2, 0.42] }], { boxes: [{ c: [0.2, 0.86, 0], h: [0.035, 0.34, 0.13], rot: -45, tone: 3 }], rods: [{ a: [0.24, 0, 0], b: [0.24, 0.82, 0], r: 0.03, tone: 0 }] }),
+  'Chest-Supported Dumbbell Row': supported(db('n'), { boxes: [{ c: [0.2, 0.86, 0], h: [0.035, 0.34, 0.13], rot: -45, tone: 3 }], rods: [{ a: [0.24, 0, 0], b: [0.24, 0.82, 0], r: 0.03, tone: 0 }] }),
+  'Seated Cable Row': seatedRow([{ t: 'cable', from: [1.15, 0.72, 0], to: 'mid', grip: 'bar' }]),
+  'Single-Arm Cable Row': seatedRow([{ t: 'cable', from: [1.15, 0.75, 0.1], to: 'R' }], true),
+  'Band Row': seatedRow([{ t: 'band', from: [0.86, 0.12, 0], to: 'mid', grip: 'none' }], false, true),
+  'Single-Arm Band Row': seatedRow([{ t: 'band', from: [0.86, 0.12, 0.1], to: 'R', grip: 'none' }], true, true),
+  'Barbell Bent-Over Row': bentRow(S(0.02, -0.6, 0.06), S(-0.2, -0.27, 0.06), bar),
+  'Dumbbell Bent-Over Row': bentRow(S(0.02, -0.6, 0.02), S(-0.25, -0.24, 0.05), db('n')),
+  'Kettlebell Bent-Over Row': bentRow(S(0.02, -0.58, 0.02), S(-0.24, -0.27, 0.06), kb('LR')),
+  'Single-Arm Dumbbell Row': oneArmRow(db('n', 'R')),
+  'Single-Arm Kettlebell Row': oneArmRow(kb('R')),
+
+  // ---------------------------------------------------------------- core
+  Plank: {
+    m: ['abs', 'obliques'], still: 0, cam: 30, pitch: 10,
+    poses: [
+      { p: [-0.042, 0.318, 0], l: 79, hd: 2, h: W(0.75, 0.045, 0.14), e: [-1, -1, 0.1], f: plankFeet, k: [0, -1, 0], ms: 1600, hold: 1200, c: 'Elbows under shoulders, glutes tight' },
+      { p: [-0.042, 0.325, 0], l: 79, pl: 80, hd: 2, h: W(0.75, 0.045, 0.14), e: [-1, -1, 0.1], f: plankFeet, k: [0, -1, 0], ms: 1600, hold: 1200, c: 'Hold a straight line and keep breathing' }
+    ]
+  },
+  'Side Plank': {
+    m: ['obliques', 'abs'], still: 1, cam: 12, pitch: 8,
+    poses: (() => {
+      const along: V3 = [0.95, 0.31, 0];
+      const b = {
+        yaw: 90, hL: W(0.53, 0.05, -0.33), eL: [0, -1, 0] as V3, hR: S(-0.56, -0.12, 0.12), eR: [0, 0.4, 1] as V3,
+        fR: { at: [-0.8, 0.175, 0.01] as V3, free: true, d: [0, 0, 1] as V3, u: along }, fL: { at: [-0.83, 0.06, 0.01] as V3, free: true, d: [0, 0, 1] as V3, u: along }, kR: [0, 0, 1] as V3, kL: [0, 0, -1] as V3
+      };
+      return [
+        { ...b, p: [0.02, 0.165, 0] as V3, side: -40, ps: -88, ms: 1300, hold: 250, c: 'Elbow under your shoulder, feet stacked' },
+        { ...b, p: [0, 0.385, 0] as V3, side: -71, ps: -71, ms: 1200, hold: 2200, c: 'Lift your hips and hold a straight line' }
+      ];
+    })()
+  },
+  Crunch: {
+    m: ['abs'], still: 1, cam: 28, pitch: 10,
+    poses: [
+      { ...FLOORB, h: B(0.02, 0.17, 0.1), e: [0, 0.2, 1], ms: 1600, hold: 200, c: 'Lower slowly, lower back stays down' },
+      { ...FLOORB, l: -52, pl: -86, hd: 4, h: B(0.02, 0.17, 0.1), e: [0, 0.2, 1], ms: 1000, hold: 450, c: 'Curl your ribs towards your hips' }
+    ]
+  },
+  'Reverse Crunch': {
+    m: ['abs'], still: 1, cam: 28, pitch: 10,
+    poses: [
+      { ...supine, h: W(0.02, 0.05, 0.34), e: [0, -0.4, 1], f: { at: [0.42, 0.52, 0.1], heel: 0, free: true, out: 0 }, k: [0, 1, 0], ms: 1700, hold: 200, c: 'Lower your hips under control' },
+      { ...supine, p: [-0.04, 0.2, 0], l: -90, pl: -136, h: W(0.02, 0.05, 0.34), e: [0, -0.4, 1], f: { at: [0.06, 0.84, 0.1], heel: -40, free: true, out: 0 }, k: [-1, 1, 0], ms: 1100, hold: 350, c: 'Curl your hips off the floor, no swinging' }
+    ]
+  },
+  'Cable Crunch': {
+    m: ['abs'], held: [{ t: 'cable', from: [0.88, 2.0, 0], to: 'mid', grip: 'rope' }], still: 1, cam: 32,
+    poses: [
+      { p: [-0.12, 0.5, 0], l: 14, h: B(0.13, 0.13, 0.11), e: [0.5, -1, 0.5], f: { at: [-0.52, 0.07, 0.12], heel: 172, free: true, out: 0 }, k: [0.5, -1, 0], ms: 1700, hold: 200, c: 'Kneel, hands beside your head' },
+      { p: [-0.16, 0.48, 0], l: 98, pl: 32, hd: 12, h: B(0.13, 0.13, 0.11), e: [0.5, -1, 0.5], f: { at: [-0.52, 0.07, 0.12], heel: 172, free: true, out: 0 }, k: [0.5, -1, 0], ms: 1100, hold: 450, c: 'Curl your ribs to your hips, hips still' }
+    ]
+  },
+  'Hanging Knee Raise': {
+    m: ['abs'], set: pullBar(2.2), still: 1, cam: 38,
+    poses: [
+      { p: [0, 1.13, 0], l: 0, h: W(0, 2.2, 0.24), e: [0.3, -0.5, 1], f: { at: [0.03, 0.31, 0.09], heel: 35, free: true, out: 0 }, k: [1, 0, 0], ms: 1700, hold: 250, c: 'Lower slowly, no swinging' },
+      { p: [0.05, 1.15, 0], l: 4, pl: -34, h: W(0, 2.2, 0.24), e: [0.3, -0.5, 1], f: { at: [0.28, 1.0, 0.09], heel: 25, free: true, out: 0 }, k: [1, 0.6, 0], ms: 1200, hold: 350, c: 'Curl your hips up, knees to chest' }
+    ]
+  },
+  'Floor Dead Bugs': {
+    m: ['abs'], still: 1, cam: 30, pitch: 14,
+    poses: (() => {
+      const bent: Foot = { at: [0.42, 0.52, 0.1], heel: 0, free: true, out: 0 };
+      const long: Foot = { at: [0.82, 0.17, 0.1], heel: -60, free: true, out: 0 };
+      const upA = W(-0.47, 0.7, 0.18);
+      const far = W(-1.05, 0.2, 0.2);
+      const b = { ...supine, e: [0, 0, 1] as V3, k: [0, 1, 0] as V3 };
+      return [
+        { ...b, hR: upA, hL: upA, f: bent, ms: 1300, hold: 250, c: 'Arms up, knees over hips, lower back flat' },
+        { ...b, hR: upA, hL: far, fR: long, fL: bent, ms: 1600, hold: 350, c: 'Reach opposite arm and leg away' },
+        { ...b, hR: upA, hL: upA, f: bent, ms: 1300, hold: 250, c: 'Back to the start' },
+        { ...b, hR: far, hL: upA, fR: bent, fL: long, ms: 1600, hold: 350, c: 'Swap sides, back stays on the floor' }
+      ];
+    })()
+  },
+  'Bird-Dog': {
+    m: ['lowback', 'glutes', 'abs'], still: 1, cam: 30, pitch: 10,
+    poses: (() => {
+      const hand = W(0.52, 0.06, 0.18);
+      const reachH = W(1.08, 0.66, 0.2);
+      const long: Foot = { at: [-0.86, 0.55, 0.1], heel: 95, free: true, out: 0 };
+      const b = { ...allFours, e: [-1, 0, 0.2] as V3 };
+      return [
+        { ...b, h: hand, f: kneeDown, k: [0.4, -1, 0] as V3, ms: 1300, hold: 250, c: 'Hands under shoulders, knees under hips' },
+        { ...b, hR: hand, hL: reachH, fR: long, fL: kneeDown, kR: [0, -1, 0] as V3, kL: [0.4, -1, 0] as V3, ms: 1300, hold: 700, c: 'Reach opposite arm and leg, hips level' },
+        { ...b, h: hand, f: kneeDown, k: [0.4, -1, 0] as V3, ms: 1300, hold: 250, c: 'Back to the start' },
+        { ...b, hR: reachH, hL: hand, fR: kneeDown, fL: long, kL: [0, -1, 0] as V3, kR: [0.4, -1, 0] as V3, ms: 1300, hold: 700, c: 'Swap sides without rocking' }
+      ];
+    })()
+  },
+  'Pallof Press': {
+    m: ['obliques', 'abs'], held: [{ t: 'cable', from: [0.12, 1.22, -1.1], to: 'mid', grip: 'none' }], still: 1, cam: 58,
+    poses: [
+      { ...stand, f: ft(0, 0.17, 6), h: B(0.17, -0.2, 0.02), e: [-0.3, -1, 1], ms: 1500, hold: 250, c: 'Stand side-on, hands at your chest' },
+      { ...stand, f: ft(0, 0.17, 6), h: B(0.55, -0.2, 0.02), e: [-0.2, -0.6, 1], ms: 1200, hold: 900, c: 'Press out and hold. Do not let it turn you' }
+    ]
+  },
+  'Band Pallof Press': {
+    m: ['obliques', 'abs'], held: [{ t: 'band', from: [0.12, 1.22, -1.1], to: 'mid', grip: 'none' }], set: post(0.12, 1.9, -1.12), still: 1, cam: 58,
+    poses: [
+      { ...stand, f: ft(0, 0.17, 6), h: B(0.17, -0.2, 0.02), e: [-0.3, -1, 1], ms: 1500, hold: 250, c: 'Stand side-on, hands at your chest' },
+      { ...stand, f: ft(0, 0.17, 6), h: B(0.55, -0.2, 0.02), e: [-0.2, -0.6, 1], ms: 1200, hold: 900, c: 'Press out and hold. Do not let it turn you' }
+    ]
+  },
+
+  // ---------------------------------------------------------------- kettlebell ballistics and carries
+  'Two-Hand Kettlebell Swing': swing(false, kb('mid')),
+  'Single-Arm Kettlebell Swing': swing(true, kb('R')),
+  'Kettlebell Sumo Deadlift': {
+    m: ['glutes', 'hams', 'quads'], held: kb('mid'), still: 0, cam: 36,
+    poses: [
+      { p: [-0.24, 0.56, 0], l: 46, hd: -10, h: W(0.04, 0.285, 0.035), e: [0, 0, 1], bd: [0, -1, 0], f: ft(0, 0.32, 32), k: [1, 0, 0.75], ms: 1500, hold: 200, c: 'Bell between your ankles, hips back, chest up' },
+      { p: [0.0, 0, 0], l: -1, h: W(0.09, 0.8, 0.035), e: [0, 0, 1], bd: [0, -1, 0], f: ft(0, 0.32, 32), k: [1, 0, 0.75], ms: 1000, hold: 300, c: 'Push the floor away and stand tall' }
+    ],
+    steps: ['Feet wider than your shoulders, toes out, bell between your ankles.', 'Sit your hips back, keep your back flat and grip the handle with both hands.', 'Push the floor away and stand tall. Squeeze your glutes.', 'Send your hips back and lower the bell to the same spot.']
+  },
+  'Kettlebell Clean': { m: ['glutes', 'hams', 'biceps'], held: kb('R'), still: 2, cam: 30, poses: [...clean], steps: ['Hike the bell back as in a one-arm swing.', 'Snap your hips and keep your elbow close, as if zipping up a jacket.', 'Loosen your grip so the handle rolls round your hand. The bell should land softly, not bang your arm.', 'Finish with your elbow on your ribs and your wrist straight.'] },
+  'Kettlebell Strict Press': {
+    m: ['delts', 'triceps'], held: kb('R'), still: 1, cam: 48,
+    poses: [
+      { p: [0, 0, 0], l: -1, f: ft(0, 0.14, 8), ...rack, ...idle, ms: 1600, hold: 300, c: 'Rack: elbow on your ribs, wrist straight' },
+      { p: [0, 0, 0], l: -1, f: ft(0, 0.14, 8), ...lock, ...idle, ms: 1100, hold: 400, c: 'Press straight up until your arm locks' }
+    ],
+    steps: ['Start in the rack with your glutes and stomach tight. Do not lean back.', 'Press up, letting your elbow turn out slightly as it rises.', 'Lock your elbow with your upper arm by your ear.', 'Pull the bell back down to the rack.']
+  },
+  'Kettlebell Front Squat': {
+    m: ['quads', 'glutes'], held: kb('R'), still: 1, cam: 42,
+    poses: [
+      { p: [0, 0, 0], l: 0, ...FRONT, ...rack, hL: S(0.4, -0.38, 0.1), ms: 1000, hold: 250, c: 'Drive up and squeeze your glutes' },
+      { p: [-0.18, 0.46, 0], l: 18, hd: -8, k: [0.9, 0, 0.36], ...FRONT, ...rack, hL: S(0.56, -0.16, 0.1), ms: 1700, hold: 250, c: 'Sit down between your hips, elbow in, chest tall' }
+    ],
+    steps: ['Hold the bell in the rack: elbow in, wrist straight.', 'Sit straight down between your hips, knees following your toes.', 'Keep your chest tall and do not let the bell pull you to one side.', 'Drive up through your whole foot.']
+  },
+  'Kettlebell Snatch': {
+    m: ['glutes', 'hams', 'delts'], held: kb('R'), still: 2, cam: 30,
+    poses: [
+      { ...hike(true), ms: 800, c: 'Hike the bell back, as in a swing' },
+      tallPose({ l: -2, hR: S(0.33, 0.12, 0.05), eR: [-0.5, 0.2, 0.9], hL: S(-0.12, -0.57, 0.12), bd: [0.85, 0.35, 0.1], ms: 420, c: 'Snap your hips and pull it high, elbow bent' }),
+      tallPose({ ...lock, ...idle, l: 0, ms: 330, hold: 450, c: 'Punch your hand through and lock out' }),
+      tallPose({ l: 0, hR: S(0.36, 0.06, 0.04), eR: [-0.4, -0.4, 0.8], hL: S(-0.12, -0.57, 0.12), bd: [0.8, -0.5, 0.1], ms: 420, c: 'Let it fall close to your body' })
+    ],
+    steps: ['Swing the bell back between your legs with one hand.', 'Snap your hips hard. As the bell rises, keep it close with a bent elbow.', 'Around head height, punch your hand up through the handle so the bell rolls over softly.', 'Lock out overhead, then drop it close to your body into the next swing.', 'Learn the one-arm swing first. If it bangs your forearm, use a lighter bell.']
+  },
+  'Turkish Get-Up': {
+    m: ['delts', 'abs', 'obliques', 'glutes'], held: kb('R'), still: 5, cam: 38, pitch: 12,
+    poses: [
+      ...getup.map((q) => ({ ...q, bd: [-0.6, -0.55, 0.55] as V3 })),
+      ...[5, 4, 3, 2, 1].map((i, n) => ({ ...back(getup[i], ['Step back and kneel', 'Hand down to the floor', 'Leg through, hips up', 'Sit down', 'Down to your elbow, then your back'][n]), bd: [-0.6, -0.55, 0.55] as V3 }))
+    ],
+    steps: ['Lie down with the bell pressed up in your right hand. Bend your right knee, foot flat. Left arm and leg out at 45 degrees.', 'Keep your eyes on the bell. Push through your right foot and roll onto your left elbow, then up onto your hand.', 'Lift your hips and sweep your left leg back until you are kneeling on it.', 'Bring your chest up tall, look forward and stand.', 'Reverse each step to lie back down. Swap hands and do the next one on the other side.', 'Practise with no weight first.']
+  },
+  "Kettlebell Farmer's Carry": {
+    m: ['forearms', 'traps', 'abs'], held: kb('LR'), still: 0, cam: 38,
+    poses: walk()
+  },
+  "Dumbbell Farmer's Carry": { m: ['forearms', 'traps', 'abs'], held: db('n'), still: 0, cam: 38, poses: walk() },
+  'Kettlebell Russian Twist': twist(kb('mid')),
+  'Dumbbell Russian Twist': twist([{ t: 'one' }]),
+  'Russian Twist': twist([])
 };
 
-/** Gym-workout names that use the same movement. */
-const ALIAS: Record<string, string> = {
-  'Kettlebell Swings': 'Two-Hand Kettlebell Swing',
-  'Kettlebell Shoulder Press': 'Kettlebell Strict Press',
-  'Single-Arm Kettlebell Row': 'Kettlebell Bent-Over Row',
-  'Kettlebell Hammer Curl': 'Kettlebell Curl',
-  "Kettlebell Farmer's Carry": 'Kettlebell Farmer March',
-  'Kettlebell Bulgarian Split Squat': 'Kettlebell Goblet Split Squat'
-};
-export const moveFor = (name: string): Move | null => MOVES[name] ?? MOVES[ALIAS[name]] ?? null;
-
-// ---------------------------------------------------------------- kinematics
-type P = [number, number];
-const rad = (d: number) => (d * Math.PI) / 180;
-const down = (a: number, len: number): P => [Math.sin(rad(a)) * len, Math.cos(rad(a)) * len];
-const up = (a: number, len: number): P => [Math.sin(rad(a)) * len, -Math.cos(rad(a)) * len];
-const add = (a: P, b: P): P => [a[0] + b[0], a[1] + b[1]];
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-
-function ik(s: P, target: P, bend: number): { e: P; h: P } {
-  const dx = target[0] - s[0];
-  const dy = target[1] - s[1];
-  const d = Math.min(Math.hypot(dx, dy), L.ua + L.fa - 0.5);
-  const base = Math.atan2(dy, dx);
-  const off = Math.acos(Math.max(-1, Math.min(1, (L.ua ** 2 + d ** 2 - L.fa ** 2) / (2 * L.ua * d))));
-  const a = base + bend * off;
-  const e: P = [s[0] + Math.cos(a) * L.ua, s[1] + Math.sin(a) * L.ua];
-  return { e, h: [s[0] + Math.cos(base) * d, s[1] + Math.sin(base) * d] };
+function walk(): Pose[] {
+  const leg = (fwd: 'R' | 'L'): Pose => {
+    const a: Foot = { at: [0.27, 0.1, 0.09], heel: -12, out: 4, free: true };
+    const b: Foot = flip(ft(-0.3, 0.09, 4), { heel: 30 });
+    return { p: [0, 0.885, 0], l: 0, h: S(0.0, -0.61, 0.07), fR: fwd === 'R' ? a : b, fL: fwd === 'R' ? b : a, ms: 420, c: 'Tall posture, shoulders down, short steps' };
+  };
+  const pass = (on: 'R' | 'L'): Pose => {
+    const down = ft(0, 0.09, 4);
+    const swingLeg: Foot = { at: [-0.06, 0.2, 0.09], heel: 22, free: true, out: 4 };
+    return { p: [0, 0, 0], l: 0, h: S(0.0, -0.61, 0.07), fR: on === 'R' ? down : swingLeg, fL: on === 'R' ? swingLeg : down, ms: 420, c: 'Tall posture, shoulders down, short steps' };
+  };
+  return [leg('R'), pass('R'), leg('L'), pass('L')];
 }
-
-export interface Frame {
-  view: 'side' | 'front';
-  pelvis: P; neck: P; head: P;
-  hipN: P; hipF: P; shN: P; shF: P;
-  kneeN: P; ankleN: P; toeN: P; kneeF: P; ankleF: P; toeF: P;
-  elN: P; handN: P; elF: P; handF: P;
-  bells: P[];
-  ground: number;
-  shadowX: number;
-}
-
-const GROUND = 186;
-
-export function frameAt(move: Move, ms: number): Frame {
-  const n = move.poses.length;
-  const total = n * move.ms;
-  const at = ((ms % total) + total) % total;
-  const i = Math.floor(at / move.ms);
-  const raw = (at - i * move.ms) / move.ms;
-  const k = raw * raw * (3 - 2 * raw);
-  const A = { ...BASE, ...move.poses[i] };
-  const B = { ...BASE, ...move.poses[(i + 1) % n] };
-  const g = (key: keyof typeof BASE) => lerp(A[key], B[key], k);
-  const tgt = (a?: [number, number], b?: [number, number]): P | null => (a && b ? [lerp(a[0], b[0], k), lerp(a[1], b[1], k)] : null);
-
-  const front = move.view === 'front';
-  const t = g('t');
-  const pelvis: P = [0, 0];
-  const spine = up(t, L.torso);
-  const neck = add(pelvis, spine);
-  const head = add(neck, up(t, 8 + L.head));
-  const perp: P = [Math.cos(rad(t)), Math.sin(rad(t))];
-  const sw = front ? 12 : 0;
-  const hw = front ? 8 : 0;
-  const chest = add(pelvis, up(t, L.torso - 4));
-  const shN: P = [chest[0] - perp[0] * sw, chest[1] - perp[1] * sw];
-  const shF: P = [chest[0] + perp[0] * sw, chest[1] + perp[1] * sw];
-  const hipN: P = [-hw, 0];
-  const hipF: P = [hw, 0];
-
-  const leg = (hip: P, h: number, kk: number, side: number) => {
-    const knee = add(hip, down(h, L.thigh));
-    const ankle = add(knee, down(kk, L.shin));
-    const toe = add(ankle, front ? [side * 4, 2] : down(90, L.foot));
-    return { knee, ankle, toe };
-  };
-  const ln = leg(hipN, g('hn'), g('kn'), -1);
-  const lf = leg(hipF, g('hf'), g('kf'), 1);
-
-  const arm = (sh: P, a: number, e: number, target: P | null, bend: number) => {
-    if (target) {
-      const r = ik(sh, add(chest, target), bend);
-      return { el: r.e, hand: r.h };
-    }
-    const el = add(sh, down(a, L.ua));
-    return { el, hand: add(el, down(e, L.fa)) };
-  };
-  const tn = tgt(move.poses[i].tn, move.poses[(i + 1) % n].tn);
-  const tf = tgt(move.poses[i].tf, move.poses[(i + 1) % n].tf);
-  const an = arm(shN, g('an'), g('en'), tn, front ? 1 : -1);
-  const af = arm(shF, g('af'), g('ef'), tf, front ? -1 : -1);
-
-  const bellAt = (el: P, hand: P): P => {
-    const dx = hand[0] - el[0];
-    const dy = hand[1] - el[1];
-    const len = Math.hypot(dx, dy) || 1;
-    return [hand[0] + (dx / len) * 9, hand[1] + (dy / len) * 9];
-  };
-  const bells: P[] = [];
-  if (move.bell === 'n') bells.push(bellAt(an.el, an.hand));
-  if (move.bell === 'f') bells.push(bellAt(af.el, af.hand));
-  if (move.bell === 'two') bells.push(bellAt(an.el, an.hand), bellAt(af.el, af.hand));
-  if (move.bell === 'both') {
-    const mid: P = [(an.hand[0] + af.hand[0]) / 2, (an.hand[1] + af.hand[1]) / 2];
-    const elm: P = [(an.el[0] + af.el[0]) / 2, (an.el[1] + af.el[1]) / 2];
-    bells.push(bellAt(elm, mid));
-  }
-
-  const lowest = Math.max(
-    ln.ankle[1] + 4, lf.ankle[1] + 4, ln.toe[1] + 3, lf.toe[1] + 3, ln.knee[1] + 6, lf.knee[1] + 6,
-    pelvis[1] + 10, neck[1] + 10, head[1] + L.head, ...bells.map((b) => b[1] + 10)
-  );
-  const anchorX =
-    move.anchor === 'fn' ? ln.ankle[0] : move.anchor === 'ff' ? lf.ankle[0] : move.anchor === 'feet' ? (ln.ankle[0] + lf.ankle[0]) / 2 : pelvis[0];
-  const cx = move.x ?? (front ? 120 : move.anchor === 'pelvis' && t < -45 ? 140 : 112);
-  const dx = cx - anchorX;
-  const dy = GROUND - lowest;
-  const m = (p: P): P => [p[0] + dx, p[1] + dy];
+function twist(held: Held[]): Move {
+  const b = { p: [0, 0.125, 0] as V3, l: -36, pl: -30, f: { at: [0.64, 0.12, 0.09] as V3, heel: -14, free: true, out: 0 } as Foot, k: [0, 1, 0.1] as V3, bd: [0, -1, 0] as V3, e: [0, -0.5, 1] as V3 };
+  const mid = { h: B(0.33, -0.2, 0.05) };
+  const right = { tw: 34, hR: B(0.24, -0.38, 0.27), hL: B(0.24, -0.38, -0.18) };
+  const left = { tw: -34, hR: B(0.24, -0.38, -0.18), hL: B(0.24, -0.38, 0.27) };
   return {
-    view: move.view,
-    pelvis: m(pelvis), neck: m(neck), head: m(head), hipN: m(hipN), hipF: m(hipF), shN: m(shN), shF: m(shF),
-    kneeN: m(ln.knee), ankleN: m(ln.ankle), toeN: m(ln.toe), kneeF: m(lf.knee), ankleF: m(lf.ankle), toeF: m(lf.toe),
-    elN: m(an.el), handN: m(an.hand), elF: m(af.el), handF: m(af.hand),
-    bells: bells.map(m),
-    ground: GROUND,
-    shadowX: cx
+    m: ['obliques', 'abs'], held, still: 1, cam: 62, pitch: 10,
+    poses: [
+      { ...b, ...mid, ms: 900, hold: 100, c: 'Lean back until your stomach is working' },
+      { ...b, ...right, ms: 900, hold: 200, c: 'Turn your ribs, not just your arms' },
+      { ...b, ...mid, ms: 900, hold: 100, c: 'Back through the middle' },
+      { ...b, ...left, ms: 900, hold: 200, c: 'Turn to the other side, chest tall' }
+    ]
   };
+}
+
+/** Names that are the same movement with the same kit. */
+const SAME: Record<string, string> = {
+  'Flat Dumbbell Press': 'Dumbbell Bench Press',
+  'Kettlebell Swings': 'Two-Hand Kettlebell Swing'
+};
+MOVES['Dumbbell Swings'] = swing(false, [{ t: 'one' }]);
+MOVES['Dumbbell Hip Thrust'] = { ...MOVES['Barbell Hip Thrust'], held: [{ t: 'hips', bar: false }] };
+
+export const moveFor = (name: string): Move | null => MOVES[name] ?? MOVES[SAME[name]] ?? MOVES[name.replace(/\s*\([^)]+\)/, '')] ?? null;
+/** File-safe name for the still picture. */
+export const stillName = (name: string): string => {
+  const own = MOVES[name] ? name : SAME[name] ?? name;
+  return own.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+};
+
+/* ------------------------------------------------------------------ */
+/* Playback                                                            */
+/* ------------------------------------------------------------------ */
+
+const span = (p: Pose) => (p.ms ?? 1000) + (p.hold ?? 0);
+export const loopMs = (m: Move): number => m.poses.reduce((n, p) => n + span(p), 0);
+
+/** Which two poses we are between at a time in the loop, and how far. */
+export function moment(m: Move, ms: number): { a: Pose; b: Pose; k: number; i: number } {
+  let t = ((ms % loopMs(m)) + loopMs(m)) % loopMs(m);
+  // The loop opens in the first pose, so the first journey is towards the second.
+  const n = m.poses.length;
+  for (let j = 1; j <= n; j++) {
+    const i = j % n;
+    const b = m.poses[i];
+    if (t < span(b)) {
+      const raw = Math.min(1, t / (b.ms ?? 1000));
+      return { a: m.poses[(i + n - 1) % n], b, k: raw * raw * (3 - 2 * raw), i };
+    }
+    t -= span(b);
+  }
+  return { a: m.poses[0], b: m.poses[0], k: 0, i: 0 };
+}
+
+export interface Scene { body: Body; cones: Cone[]; gear: Gear }
+export const sceneAt = (m: Move, a: Pose, b: Pose, k: number): Scene => {
+  const body = solve(a, b, k);
+  return { body, cones: shapes(body, m.m), gear: gearFor(m.held ?? [], m.set, body) };
+};
+
+/** Every point the camera needs to keep in view over the whole loop. */
+export function extent(m: Move): V3[] {
+  const pts: V3[] = [];
+  const near = (c: V3, r: number) => [0, 1, 2].forEach((i) => [-1, 1].forEach((s) => { const q: V3 = [...c]; q[i] += s * r; pts.push(q); }));
+  m.poses.forEach((p, i) => {
+    const s = sceneAt(m, m.poses[(i + m.poses.length - 1) % m.poses.length], p, 1);
+    s.cones.forEach((c) => { near(c.a, c.r); near(c.b, c.s); });
+    s.gear.bells.forEach((b) => near([b.g[0] + b.d[0] * 0.17, b.g[1] + b.d[1] * 0.17, b.g[2] + b.d[2] * 0.17], 0.1));
+    s.gear.discs.forEach((d) => near(d.a, d.r));
+    s.gear.boxes.forEach((d) => near(d.c, Math.min(0.3, Math.max(...d.h))));
+  });
+  pts.push([0, 0, 0]);
+  return pts;
 }

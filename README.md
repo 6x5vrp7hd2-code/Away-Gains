@@ -30,7 +30,11 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 | `src/App.tsx` | First-run questions, then Today, Food, 70 days and Settings |
 | `src/components/Welcome.tsx` | Front page shown before the plan is set up |
 | `src/components/Figures.tsx` | Calorie figure and macro bar |
-| `src/assets/` | Photos, dumbbell renders and the 36 exercise guides |
+| `src/lib/rig.ts` | The 3D mannequin: fixed bone lengths, joints worked out from where hands and feet are |
+| `src/lib/moves.ts` | Key poses, captions and steps for every exercise |
+| `src/lib/gear.ts`, `src/lib/stage.ts` | Kit models, and the WebGL drawing |
+| `src/components/MoveDemo.tsx` | Plays a demo; falls back to a still without WebGL |
+| `src/assets/` | Photos, dumbbell renders and a still from every 3D demo (`moves/`) |
 | `src/lib/engine.ts` | Calorie formula, 70-day schedule, portion sizes, storage, backup, page imposition |
 | `src/data/equipmentMap.ts` | Workouts by equipment, and the mess-hall food list |
 | `src/data/menus.ts` | Food values, menus A, B, C and leave, supplements |
@@ -41,10 +45,19 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 
 ## Calorie formula
 
-- Daily energy = resting energy (Mifflin-St Jeor) x 1.25, plus 0.00048 kcal per step per kg, plus 2.5 kcal per kg for each lifting session, averaged over the block, plus about 1 kcal per kg where there are two kettlebell circuits a week.
+- Daily energy = resting energy (Mifflin-St Jeor) x 1.25, plus 0.00048 kcal per step per kg, plus 2.5 kcal per kg for each lifting session, averaged over the block, plus about 1 kcal per kg where there are two kettlebell sessions a week.
 - Deficit: 400 kcal, capped at 20% (faster fat loss: 580 kcal, capped at 25%). Muscle gain: plus 250 on shift, plus 200 on leave.
 - Protein 2.15 g per kg, fat 0.75 g per kg, carbs fill the rest. Body weight counts up to a BMI of 30.
 - Never below 1,500 kcal (men) or 1,200 kcal (women).
+
+## Kettlebell sessions
+
+Four routines in turn, in `src/data/equipmentMap.ts`:
+
+- Swings and deadlifts: two of the three 10-minute rounds in PubMed 24345977.
+- Swings and get-ups: 100 one-arm swings and 10 get-ups on the clock, a standard coaching routine.
+- Clean, press and squat: 2, 1 and 3 reps every minute, 20 minutes building to 30, a standard coaching complex.
+- Intervals: 15 seconds on, 15 off for 20 minutes, from the American Council on Exercise study. Swings first, then snatches.
 
 ## Brand files
 
