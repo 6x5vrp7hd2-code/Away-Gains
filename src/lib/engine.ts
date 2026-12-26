@@ -1,8 +1,8 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
 import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
 import { kbSession } from '../data/kettlebells';
-import { FOODS, MENUS } from '../data/menus';
-import type { Aisle, FoodId, MealSlot, MenuId, Scale } from '../data/menus';
+import { FOODS, dishesFor } from '../data/menus';
+import type { Aisle, Dish, FoodId, MealSlot, MenuChoice, Scale } from '../data/menus';
 
 /* ------------------------------------------------------------------ */
 /* Profile                                                             */
@@ -11,7 +11,6 @@ import type { Aisle, FoodId, MealSlot, MenuId, Scale } from '../data/menus';
 export type RotationType = '11/3' | '10/4' | '17/4' | '3/1' | '14/14' | '21/7';
 export type GoalType = 'recomp' | 'fat_loss' | 'lean_bulk';
 export type CateringMode = 'self_catered' | 'employer_catered';
-export type MenuChoice = 'rotate' | 'A' | 'B' | 'C';
 /** away = works a rotation. home = lives at home and trains on the same days every week. */
 export type PlanType = 'away' | 'home';
 
@@ -149,7 +148,7 @@ export const makeDefaultProfile = (): UserProfile => ({
   leaveTraining: true,
   shiftStart: '07:00',
   shiftHours: 10,
-  menu: 'rotate',
+  menu: 'mixed',
   ready: false
 });
 
@@ -444,70 +443,166 @@ export const portionText = (id: FoodId, amount: number): string => {
 
 export interface ScaledMeal {
   slot: MealSlot;
+  dish: Dish;
   items: { food: FoodId; amount: number }[];
   macros: Macros;
+  /** Lunch cooked for two days: first = make two today, second = already made. */
+  batch: 'first' | 'second' | null;
 }
 export interface ScaledMenu {
-  id: MenuId;
-  name: string;
   meals: ScaledMeal[];
   total: Macros;
 }
 
+/** Main foods in a meal, without the flavourings. */
+export const mealText = (m: ScaledMeal): string => m.items.filter((i) => !FOODS[i.food].season).map((i) => portionText(i.food, i.amount)).join(', ');
+
+type Groups = Record<Scale, Macros>;
 /**
- * Resizes a menu to the person's targets. Protein foods share one multiplier and starchy foods another;
- * the two are solved together so the day's food adds up to the protein and calorie targets.
- * Countable foods (eggs, slices) are rounded first, then weighed foods are solved around them.
+ * Finds how much to multiply the protein, starch and fat foods by so that protein, calories and fat all land on target.
+ * Without fat foods to adjust, or if the answer would be silly, it solves protein and calories only.
  */
-export function scaleMenu(id: MenuId, target: Macros): ScaledMenu {
-  const solve = (amountOf: (food: FoodId, amount: number, scale: Scale) => [number, Scale]) => {
-    const base = { p: ZERO, c: ZERO, x: ZERO };
-    MENUS[id].meals.forEach((meal) =>
-      meal.items.forEach(([food, amount, scale]) => {
-        const [qty, group] = amountOf(food, amount, scale);
-        base[group] = addMacros(base[group], foodMacros(food, qty));
-      })
-    );
-    const needP = target.protein - base.x.protein;
-    const needK = target.kcal - base.x.kcal;
-    const det = base.p.protein * base.c.kcal - base.c.protein * base.p.kcal;
-    const kp = clamp((needP * base.c.kcal - base.c.protein * needK) / det, 0.3, 3);
-    const kc = clamp((needK - kp * base.p.kcal) / base.c.kcal, 0.15, 3.5);
-    return { p: kp, c: kc, x: 1 };
+function multipliers(base: Groups, target: Macros): Record<Scale, number> {
+  const { p, c, f, x } = base;
+  const need = [target.protein - x.protein, target.kcal - x.kcal, target.fat - x.fat];
+  const two = (kf: number): Record<Scale, number> => {
+    const np = need[0] - kf * f.protein;
+    const nk = need[1] - kf * f.kcal;
+    const det = p.protein * c.kcal - c.protein * p.kcal;
+    const kp = Math.abs(det) < 1 ? 1 : clamp((np * c.kcal - c.protein * nk) / det, 0.3, 3);
+    const raw = c.kcal > 0 ? (nk - kp * p.kcal) / c.kcal : 1;
+    const kc = clamp(raw, 0.15, 3.5);
+    if (raw >= 0.15 || p.protein <= 0) return { p: kp, c: kc, f: kf, x: 1 };
+    // Starch is already at its smallest: hit the calories with a little less protein, but no more than 12% less.
+    const forProtein = (np - kc * c.protein) / p.protein;
+    return { p: clamp((nk - kc * c.kcal) / p.kcal, Math.max(0.3, forProtein - (0.12 * target.protein) / p.protein), Math.max(0.3, forProtein)), c: kc, f: kf, x: 1 };
   };
-
-  const first = solve((_food, amount, scale) => [amount, scale]);
-  const whole = (amount: number, scale: Scale) => Math.max(1, Math.round(amount * first[scale]));
-  const second = solve((food, amount, scale) =>
-    FOODS[food].unit === 'each' ? [whole(amount, scale), 'x'] : [amount, scale]
-  );
-
-  const meals = MENUS[id].meals.map((meal): ScaledMeal => {
-    const items = meal.items.map(([food, amount, scale]) => {
-      const unit = FOODS[food].unit;
-      if (unit === 'each') return { food, amount: whole(amount, scale) };
-      const step = unit === 'ml' ? 10 : 5;
-      return { food, amount: Math.max(step, Math.round((amount * second[scale]) / step) * step) };
-    });
-    return { slot: meal.slot, items, macros: items.reduce((sum, i) => addMacros(sum, foodMacros(i.food, i.amount)), ZERO) };
-  });
-
-  return {
-    id,
-    name: MENUS[id].name,
-    meals,
-    total: roundMacros(meals.reduce((sum, m) => addMacros(sum, m.macros), ZERO))
-  };
+  if (f.fat <= 0) return two(1);
+  // Fat falls as the fat foods shrink, so step towards the target and re-solve the other two each time.
+  let lo = 0.25;
+  let hi = 2.6;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const k = two(mid);
+    if (k.p * p.fat + k.c * c.fat + mid * f.fat < need[2]) lo = mid;
+    else hi = mid;
+  }
+  return two((lo + hi) / 2);
 }
 
-const MENU_CYCLE: ('A' | 'B' | 'C')[] = ['A', 'B', 'C'];
-/** One menu per week so it can be batch-cooked. */
-export const menuForWeek = (choice: MenuChoice, week: number): 'A' | 'B' | 'C' =>
-  choice === 'rotate' ? MENU_CYCLE[(week - 1) % 3] : choice;
+/** Resizes a group of dishes together. Countable foods are rounded first, then weighed foods are solved around them. */
+function scaleDishes(dishes: [MealSlot, Dish][], target: Macros): ScaledMeal[] {
+  const raw: Groups = { p: ZERO, c: ZERO, f: ZERO, x: ZERO };
+  dishes.forEach(([, dish]) =>
+    dish.items.forEach(([food, amount, scale]) => {
+      raw[scale] = addMacros(raw[scale], foodMacros(food, amount));
+    })
+  );
+  const first = multipliers(raw, target);
+  const counts = new Map<string, number>();
+  const key = (dish: Dish, food: FoodId) => `${dish.id} ${food}`;
+  dishes.forEach(([, dish]) =>
+    dish.items.forEach(([food, amount, scale]) => {
+      if (FOODS[food].unit === 'each') counts.set(key(dish, food), Math.min(food === 'oil' ? 3 : 99, Math.max(1, Math.round(amount * first[scale]))));
+    })
+  );
+  const build = (): ScaledMeal[] => {
+    const base: Groups = { p: ZERO, c: ZERO, f: ZERO, x: ZERO };
+    dishes.forEach(([, dish]) =>
+      dish.items.forEach(([food, amount, scale]) => {
+        const n = counts.get(key(dish, food));
+        const group = n === undefined ? scale : 'x';
+        base[group] = addMacros(base[group], foodMacros(food, n ?? amount));
+      })
+    );
+    const k = multipliers(base, target);
+    return dishes.map(([slot, dish]) => {
+      const items = dish.items.map(([food, amount, scale]) => {
+        const n = counts.get(key(dish, food));
+        if (n !== undefined) return { food, amount: n };
+        const step = FOODS[food].unit === 'ml' ? 10 : 5;
+        return { food, amount: Math.max(step, Math.round((amount * k[scale]) / step) * step) };
+      });
+      return { slot, dish, items, macros: items.reduce((sum, i) => addMacros(sum, foodMacros(i.food, i.amount)), ZERO), batch: null };
+    });
+  };
+  let meals = build();
+  // On small targets, rounding up slices, eggs and wraps can overshoot. Take one off at a time until it fits.
+  for (let i = 0; i < 6 && meals.reduce((n, m) => n + m.macros.kcal, 0) > target.kcal + 60; i++) {
+    const spare = dishes
+      .flatMap(([, dish]) => dish.items.filter(([food, , scale]) => scale !== 'x' && (counts.get(key(dish, food)) ?? 0) > 1).map(([food]) => ({ id: key(dish, food), kcal: FOODS[food].kcal })))
+      .sort((x, y) => y.kcal - x.kcal)[0];
+    if (!spare) break;
+    counts.set(spare.id, (counts.get(spare.id) ?? 2) - 1);
+    meals = build();
+  }
+  return meals;
+}
 
+/** Lunch gets a fixed share of the day, so a lunch cooked for two days is the same size on both. */
+const LUNCH_SHARE = { shift: { kcal: 0.23, protein: 0.24, fat: 0.17 }, leave: { kcal: 0.3, protein: 0.29, fat: 0.24 } };
+
+/**
+ * The main meals for one week: a new dinner every day, and four lunches, each cooked for two days.
+ * Lunch and dinner on the same day use different meat or fish where the choice allows.
+ */
+export function mainsForWeek(choice: MenuChoice, week: number): { lunch: Dish; dinner: Dish }[] {
+  const lunches = dishesFor('Lunch', choice);
+  const dinners = dishesFor('Dinner', choice);
+  const queue = dinners.map((_, i) => dinners[((week - 1) * 7 + i) % dinners.length]);
+  return Array.from({ length: 7 }, (_, d) => {
+    const lunch = lunches[((week - 1) * 4 + Math.floor(d / 2)) % lunches.length];
+    const at = Math.max(0, queue.findIndex((x) => x.main !== lunch.main));
+    return { lunch, dinner: queue.splice(at, 1)[0] };
+  });
+}
+
+const turn = (slot: MealSlot, choice: MenuChoice, n: number): Dish => {
+  const list = dishesFor(slot, choice);
+  return list[n % list.length];
+};
+
+/** Everything to eat on one day, resized to the day's targets. */
 export function menuForDay(p: UserProfile, t: Targets, day: DayPlan): ScaledMenu {
-  if (isHome(p)) return scaleMenu(menuForWeek(p.menu, day.week), t.home);
-  return day.type === 'leave' ? scaleMenu('leave', t.home) : scaleMenu(menuForWeek(p.menu, day.week), t.work);
+  const target = !isHome(p) && day.type === 'shift' ? t.work : t.home;
+  const full = isHome(p) || day.type === 'shift';
+  const weekday = (day.day - 1) % 7;
+  const { lunch, dinner } = mainsForWeek(p.menu, day.week)[weekday];
+  const n = day.day - 1;
+  const share = LUNCH_SHARE[full ? 'shift' : 'leave'];
+  const [lunchMeal] = scaleDishes([['Lunch', lunch]], { kcal: target.kcal * share.kcal, protein: target.protein * share.protein, fat: target.fat * share.fat, carbs: 0 });
+
+  const rest: [MealSlot, Dish][] = [
+    ['Breakfast', turn('Breakfast', p.menu, n)],
+    // Small targets do not have room for every snack.
+    ...(full && target.kcal >= 1700 ? ([['Break', turn('Break', p.menu, n + 2)]] as [MealSlot, Dish][]) : []),
+    ...(full && target.kcal >= 1400 ? ([['Snack', turn('Snack', p.menu, n)]] as [MealSlot, Dish][]) : []),
+    ['Dinner', dinner],
+    ['Evening', turn('Evening', p.menu, n)]
+  ];
+  const others = scaleDishes(rest, {
+    kcal: target.kcal - lunchMeal.macros.kcal,
+    protein: target.protein - lunchMeal.macros.protein,
+    fat: target.fat - lunchMeal.macros.fat,
+    carbs: 0
+  });
+  // Two days of the same lunch only where both days have the same targets.
+  const pair = weekday % 2 === 0 ? 1 : -1;
+  const mate = weekday === 6 ? null : dayType(p, day.day + pair);
+  const batch = mate === day.type ? (pair === 1 ? 'first' : 'second') : null;
+  const order: MealSlot[] = ['Breakfast', 'Break', 'Lunch', 'Snack', 'Dinner', 'Evening'];
+  const meals = [...others, { ...lunchMeal, batch } as ScaledMeal].sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
+  return { meals, total: roundMacros(meals.reduce((sum, m) => addMacros(sum, m.macros), ZERO)) };
+}
+
+/** Whether a day of the plan is on shift, without building the whole schedule. */
+function dayType(p: UserProfile, day: number): DayPlan['type'] | null {
+  if (day < 1 || day > 70) return null;
+  if (isHome(p)) return 'leave';
+  const { on, off } = ROTATIONS[p.rotation];
+  const cycle = on + off;
+  const pos = ((daysBetween(p.firstShift, addDays(p.startDate, day - 1)) % cycle) + cycle) % cycle;
+  return pos < on ? 'shift' : 'leave';
 }
 
 export interface DayTimes {
@@ -620,7 +715,8 @@ export interface PlanStep {
   moves?: string[];
   lines: string[];
   meal?: ScaledMeal;
-  recipe?: string[];
+  /** What to choose in a canteen, and the macros to aim for. */
+  aim?: Macros;
   supplements?: string[];
 }
 
@@ -639,7 +735,6 @@ export function dailyPlan(
   t: Targets,
   day: DayKind,
   menu: ScaledMenu,
-  recipes: Partial<Record<MealSlot, string[]>>,
   training: boolean,
   canteen: boolean
 ): PlanStep[] {
@@ -667,7 +762,7 @@ export function dailyPlan(
   const galley = (slot: MealSlot): string =>
     ({
       Breakfast: 'Eggs or yogurt, plus porridge or toast, plus fruit.',
-      Break: 'A piece of fruit and a yogurt.',
+      Break: 'Optional, if you are hungry: a piece of fruit.',
       Lunch: 'Palm-and-a-half of lean meat or fish, one scoop of rice or potato, half a plate of veg.',
       Snack: 'Whey shake or yogurt, plus a banana.',
       Dinner: 'Grilled or roast protein, one scoop of carbs, half a plate of veg, sauce on the side.',
@@ -689,7 +784,6 @@ export function dailyPlan(
     if (meal.slot === 'Breakfast') {
       supplements.push('Creatine monohydrate, 5 g, stirred into water or your drink', 'Vitamin D3, 10 micrograms (400 IU)', 'Omega-3 fish oil, about 1 g (optional, if you eat oily fish less than once a week)');
     }
-    if (meal.slot === 'Break') supplements.push('None needed. Drink 500 ml of water.');
     if (pre || (day.express && meal.slot === 'Breakfast')) {
       // caffeine is shown on the workout step instead
     }
@@ -699,10 +793,12 @@ export function dailyPlan(
       title,
       kind: 'meal',
       lines: canteen && day.type === 'shift'
-        ? [galley(meal.slot), `Aim for about ${Math.round(meal.macros.protein)} g protein.`]
-        : [`${Math.round(meal.macros.kcal)} kcal, ${Math.round(meal.macros.protein)} g protein`],
+        ? [galley(meal.slot)]
+        : meal.slot === 'Break'
+          ? ['Drink 500 ml of water with it.']
+          : [],
       meal: canteen && day.type === 'shift' ? undefined : meal,
-      recipe: canteen && day.type === 'shift' ? undefined : recipes[meal.slot],
+      aim: canteen && day.type === 'shift' ? galleyAim(meal.slot, t.work) : undefined,
       supplements: supplements.length ? supplements : undefined
     });
   });
@@ -763,36 +859,38 @@ export function dailyPlan(
 }
 
 export interface ShoppingLine {
-  food: FoodId;
+  id: string;
   name: string;
   amount: string;
   aisle: Aisle;
 }
 
-/** Adds up every self-catered day in the week and converts cooked weights to raw. */
+/** Everything needed for every meal and snack you make yourself that week, flavourings included. */
 export function shoppingList(p: UserProfile, t: Targets, week: DayPlan[]): ShoppingLine[] {
   const totals = new Map<FoodId, number>();
   week
     .filter((d) => d.type === 'leave' || p.cateringMode === 'self_catered')
-    .forEach((d) =>
-      menuForDay(p, t, d).meals.forEach((m) =>
-        m.items.forEach((i) =>
-          totals.set(i.food, (totals.get(i.food) ?? 0) + i.amount * (FOODS[i.food].buyFactor ?? 1))
-        )
-      )
-    );
+    .forEach((d) => menuForDay(p, t, d).meals.forEach((m) => m.items.forEach((i) => totals.set(i.food, (totals.get(i.food) ?? 0) + i.amount))));
+  if (!totals.size) return [];
 
-  return [...totals.entries()].map(([food, qty]) => {
-    const f = FOODS[food];
-    let amount: string;
-    if (f.unit === 'each') amount = String(Math.ceil(qty));
-    else if (qty >= 1000) amount = `${(Math.ceil(qty / 50) / 20).toFixed(2).replace(/\.?0+$/, '')} ${f.unit === 'g' ? 'kg' : 'l'}`;
-    else amount = `${Math.ceil(qty / 10) * 10} ${f.unit}`;
-    return { food, name: f.buy, amount, aisle: f.aisle };
-  });
+  const order = Object.keys(FOODS);
+  const lines = [...totals.entries()]
+    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+    .map(([food, qty]): ShoppingLine => {
+      const f = FOODS[food];
+      let amount: string;
+      if (f.tin) {
+        const tins = Math.ceil(qty / f.tin);
+        amount = `${tins} ${tins === 1 ? 'tin' : 'tins'}`;
+      } else if (f.unit === 'each') amount = `${Math.ceil(qty)}${f.count ? ` ${qty === 1 ? f.count.replace(/([^s])s$/, '$1') : f.count}` : ''}`;
+      else if (qty >= 1000) amount = `${(Math.ceil(qty / 50) / 20).toFixed(2).replace(/\.?0+$/, '')} ${f.unit === 'g' ? 'kg' : 'l'}`;
+      else amount = `${Math.ceil(qty / 10) * 10} ${f.unit}`;
+      return { id: food, name: f.buy, amount, aisle: f.aisle };
+    });
+  return [...lines, { id: 'salt', name: 'Salt and black pepper', amount: 'if low', aisle: 'Store cupboard' }];
 }
 
-/** Share of the day's protein to aim for at each employer-catered meal. */
+/** Share of the day's targets to aim for at each employer-catered meal. */
 export const GALLEY_PLATE: { slot: MealSlot; share: number; text: string }[] = [
   { slot: 'Breakfast', share: 0.22, text: 'Eggs or yogurt, plus porridge or toast, plus fruit' },
   { slot: 'Lunch', share: 0.26, text: 'Palm-and-a-half of lean meat or fish, one scoop rice or potato, half a plate of veg' },
@@ -800,6 +898,11 @@ export const GALLEY_PLATE: { slot: MealSlot; share: number; text: string }[] = [
   { slot: 'Dinner', share: 0.26, text: 'Grilled or roast protein, one scoop of carbs, half a plate of veg, sauce on the side' },
   { slot: 'Evening', share: 0.14, text: 'Greek yogurt, or whey in water' }
 ];
+
+const galleyAim = (slot: MealSlot, target: Macros): Macros | undefined => {
+  const g = GALLEY_PLATE.find((x) => x.slot === slot);
+  return g && roundMacros({ kcal: target.kcal * g.share, protein: target.protein * g.share, carbs: target.carbs * g.share, fat: target.fat * g.share });
+};
 
 /* ------------------------------------------------------------------ */
 /* Logs, storage and backup                                            */
@@ -910,7 +1013,7 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     leaveTraining: flag(raw.leaveTraining, d.leaveTraining),
     shiftStart: time(raw.shiftStart, d.shiftStart),
     shiftHours: num(raw.shiftHours, LIMITS.shiftHours, d.shiftHours),
-    menu: oneOf(raw.menu, ['rotate', 'A', 'B', 'C'] as const, d.menu),
+    menu: oneOf(raw.menu, ['mixed', 'no_fish', 'no_red'] as const, d.menu),
     ready: flag(raw.ready, false)
   };
 }

@@ -38,11 +38,11 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 | `src/lib/engine.ts` | Calorie formula, 70-day schedule, portion sizes, storage, backup, page imposition |
 | `src/data/equipmentMap.ts` | Workouts by equipment, and the mess-hall food list |
 | `src/data/kettlebells.ts` | Every kettlebell session: warm-up, moves, reps, rests and rounds |
-| `src/data/menus.ts` | Food values, menus A, B, C and leave, supplements |
+| `src/data/menus.ts` | Food values, every dish with its recipe, supplements |
 | `src/components/Photos.tsx` | Before and after photos, shrunk and kept on the device |
 | `src/components/Logo.tsx` | Logo used in the app and booklet |
 | `src/components/Art.tsx` | All other SVG artwork |
-| `src/components/Booklet.tsx` | The A5 pages in each volume: 44, or 48 when the plan has kettlebell sessions |
+| `src/components/Booklet.tsx` | The A5 pages in each volume: 48, or 52 when the plan has kettlebell sessions |
 
 ## Calorie formula
 
@@ -50,6 +50,13 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 - Deficit: 400 kcal, capped at 20% (faster fat loss: 580 kcal, capped at 25%). Muscle gain: plus 250 on shift, plus 200 on leave.
 - Protein 2.15 g per kg, fat 0.75 g per kg, carbs fill the rest. Body weight counts up to a BMI of 30.
 - Never below 1,500 kcal (men) or 1,200 kcal (women).
+
+## Meals
+
+- `DISHES` in `src/data/menus.ts` holds every dish. `menuForDay` picks a different set each day and resizes it to the person's protein, calories and fat.
+- Seven different dinners a week. Four lunches a week, each cooked for two days, because chilled leftovers keep for 2 days (cooked rice 24 hours).
+- `shoppingList` adds up every ingredient of every meal in the week, flavourings included.
+- Food values are typical label values, not lab figures.
 
 ## Kettlebell sessions
 
@@ -76,7 +83,7 @@ The lettering is based on Montserrat, an open-licence font, saved as outlines.
 
 ## Printing
 
-Each volume is 48 A5 pages on 12 double-sided A4 sheets, or 44 on 11 for plans without kettlebells. Print landscape at 100%, margins none, background graphics on,
+Each volume is 52 A5 pages on 13 double-sided A4 sheets, or 48 on 12 for plans without kettlebells. Print landscape at 100%, margins none, background graphics on,
 double-sided with flip on short edge. Fold the stack and staple the spine.
 
 ## Note

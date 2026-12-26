@@ -8,11 +8,11 @@ import { FormFigure } from './Art';
 import { KB_SESSIONS, kbById, kbSession } from '../data/kettlebells';
 import type { KbSession } from '../data/kettlebells';
 import type { EquipmentItem } from '../data/equipmentMap';
-import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from '../data/menus';
-import type { Aisle } from '../data/menus';
+import { AISLES, ALLERGENS, FOODS, HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY, dishesFor } from '../data/menus';
+import type { Dish, MealSlot } from '../data/menus';
 import {
   EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dayTimes, formatDate, impose, isHome,
-  menuForDay, menuForWeek, movementsFor, planLabel, portionText, scaleMenu, shoppingList, templateFor
+  mealText, menuForDay, movementsFor, planLabel, portionText, shoppingList, templateFor
 } from '../lib/engine';
 import type { DayPlan, Macros, SheetSide, Targets, UserProfile } from '../lib/engine';
 
@@ -37,13 +37,16 @@ const GOAL_TEXT: Record<UserProfile['goal'], string> = {
   lean_bulk: 'Build muscle'
 };
 
-/** Plans with kettlebell sessions get four extra pages, one per routine. */
+/** After the weeks come four recipe pages, then four kettlebell pages if the plan has kettlebell sessions. */
 const hasKb = (schedule: DayPlan[]): boolean => schedule.some((d) => d.kb != null);
-export const pagesIn = (schedule: DayPlan[]): number => (hasKb(schedule) ? 48 : 44);
+export const pagesIn = (schedule: DayPlan[]): number => (hasKb(schedule) ? 52 : 48);
 export const sidesOf = (schedule: DayPlan[]): SheetSide[] => impose(pagesIn(schedule));
-/** The routines each volume uses, in page order from page 43. */
+/** Recipe pages: lunches, dinners, more dinners, then breakfasts and snacks. */
+const RECIPE_PAGE = 43;
+const KB_PAGE = 47;
+/** The routines each volume uses, in page order. */
 const KB_PAGES: Record<Volume, string[]> = { 1: ['foundation', 'a', 'b', 'c'], 2: ['flow1', 'flow2', 'flow3', 'tips'] };
-const kbPage = (id: string, v: Volume): number => 43 + KB_PAGES[v].indexOf(id);
+const kbPage = (id: string, v: Volume): number => KB_PAGE + KB_PAGES[v].indexOf(id);
 
 const weeksFor = (v: Volume): number[] => (v === 1 ? [1, 2, 3, 4, 5] : [6, 7, 8, 9, 10]);
 
@@ -135,7 +138,8 @@ function TargetsPage({ profile, targets, personal }: BookletProps) {
         <h3>How to use this book</h3>
         <p style={{ marginTop: '1mm' }}>
           There is a page for all 35 days. Write the weight and reps in each white box, for example 60 × 10. When every set reaches the top
-          of the rep range, add 2.5 to 5 kg next time. Grey boxes are not needed that day.
+          of the rep range, add 2.5 to 5 kg next time. Grey boxes are not needed that day. Next to each meal, P, C and F are grams of protein,
+          carbs and fat.
         </p>
       </div>
       <div>
@@ -183,8 +187,6 @@ function TargetsPage({ profile, targets, personal }: BookletProps) {
   );
 }
 
-const AISLES: Aisle[] = ['Protein', 'Carbs', 'Fruit and veg', 'Dairy and extras'];
-
 function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; targets: Targets; week: number; days: DayPlan[]; n: number }) {
   const list = shoppingList(profile, targets, days);
   const home = isHome(profile);
@@ -192,7 +194,6 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
   const workouts = days.filter((d) => d.session).length;
   const circuits = days.filter((d) => d.kb != null).length;
   const shiftDays = days.filter((d) => d.type === 'shift').length;
-  const menu = scaleMenu(menuForWeek(profile.menu, week), targets.work);
   return (
     <Page n={n} label={`Week ${week} plan`}>
       <div className="photohead">
@@ -244,24 +245,27 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
 
       {list.length > 0 ? (
         <div>
-          <h3>{galley ? 'Shopping for your leave days' : `Shopping list (${menu.name.toLowerCase()})`}</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5mm 5mm', marginTop: '1mm' }}>
-            {AISLES.map((aisle) => {
-              const items = list.filter((i) => i.aisle === aisle);
-              if (!items.length) return null;
-              return (
-                <div key={aisle}>
-                  <p style={{ fontWeight: 700, borderBottom: '0.35mm solid #EFA21C' }}>{aisle}</p>
-                  {items.map((i) => (
-                    <div key={i.food} style={{ display: 'flex', gap: '1.5mm', alignItems: 'center', padding: '0.55mm 0' }}>
-                      <span className="tick" />
-                      <span style={{ flex: 1 }}>{i.name}</span>
-                      <strong>{i.amount}</strong>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
+          <h3>{galley ? 'Shopping list for your leave days' : 'Shopping list'}</h3>
+          <p style={{ marginTop: '0.6mm' }}>Every meal and snack for the {galley ? 'days you cook' : 'week'}. Weights are raw or dry. Check your cupboard first.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4mm', marginTop: '1.2mm' }}>
+            {[AISLES.slice(0, 2), AISLES.slice(2, 4), AISLES.slice(4)].map((column) => (
+              <div key={column[0]}>
+                {column.map((aisle) => (
+                  <div key={aisle} style={{ marginBottom: '1.6mm' }}>
+                    <p style={{ fontWeight: 700, borderBottom: '0.35mm solid #EFA21C' }}>{aisle}</p>
+                    {list
+                      .filter((i) => i.aisle === aisle)
+                      .map((i) => (
+                        <div key={i.id} style={{ display: 'flex', gap: '1.2mm', alignItems: 'center', padding: '0.4mm 0', lineHeight: 1.15 }}>
+                          <span className="tick" style={{ width: '2.4mm', height: '2.4mm' }} />
+                          <span style={{ flex: 1 }}>{i.name}</span>
+                          <strong style={{ whiteSpace: 'nowrap' }}>{i.amount}</strong>
+                        </div>
+                      ))}
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
         </div>
       ) : (
@@ -281,15 +285,10 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
         </div>
       ) : (
         <div className="box">
-          <h3>45-minute batch prep</h3>
+          <h3>Cooking this week</h3>
           <p>
-            <strong>0 min</strong> Oven to 200°C. Start the rice or pasta. <strong>5 min</strong> Season the meat, then bake it or brown the mince.{' '}
-            <strong>15 min</strong> Potatoes into the oven or air fryer. <strong>30 min</strong> Steam the veg. Check that chicken and mince are cooked
-            through with no pink. <strong>40 min</strong> Portion into containers and label them.
-          </p>
-          <p style={{ marginTop: '1mm' }}>
-            Cool and chill within 1 to 2 hours. Eat chilled rice within 24 hours and other meals within 2 days. Freeze the rest on prep day, defrost in
-            the fridge, and reheat once until steaming hot.
+            Cook each lunch for two days and dinner fresh. Recipes start on page {RECIPE_PAGE}. Cool leftovers within 1 to 2 hours and eat them within 2 days. Cooked rice keeps for 24
+            hours in the fridge, so freeze the second tub. Reheat once, until steaming hot.
           </p>
         </div>
       )}
@@ -309,8 +308,20 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
     ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round)
     : [];
   const meals = galley
-    ? GALLEY_PLATE.map((g) => ({ slot: g.slot, text: `${g.text}. Aim for ${Math.round(target.protein * g.share)} g protein.` }))
-    : menu.meals.map((m) => ({ slot: m.slot, text: m.items.map((i) => portionText(i.food, i.amount)).join(', ') }));
+    ? GALLEY_PLATE.map((g) => ({
+        slot: g.slot,
+        name: '',
+        text: `${g.text}.`,
+        note: '',
+        m: { kcal: target.kcal * g.share, protein: target.protein * g.share, carbs: target.carbs * g.share, fat: target.fat * g.share }
+      }))
+    : menu.meals.map((m) => ({
+        slot: m.slot,
+        name: m.dish.name,
+        text: mealText(m),
+        note: m.batch === 'first' ? 'Make two.' : m.batch === 'second' ? 'Made yesterday.' : '',
+        m: m.macros
+      }));
 
   return (
     <Page n={n} label={`Day ${day.day} of 70`}>
@@ -397,28 +408,44 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
 
       <table>
         <colgroup>
-          <col style={{ width: '17mm' }} />
+          <col style={{ width: '14.5mm' }} />
           <col />
-          <col style={{ width: '46mm' }} />
+          <col style={{ width: '20mm' }} />
+          <col style={{ width: '20mm' }} />
           <col style={{ width: '8mm' }} />
         </colgroup>
         <thead>
           <tr>
             <th>Meal</th>
-            <th>{target.kcal.toLocaleString('en-GB')} kcal, {target.protein} g protein</th>
-            <th>What I actually ate</th>
+            <th>
+              {target.kcal.toLocaleString('en-GB')} kcal: {target.protein} g protein, {target.carbs} g carbs, {target.fat} g fat
+            </th>
+            <th>{galley ? 'Aim for' : 'Macros'}</th>
+            <th>What I ate</th>
             <th>Done</th>
           </tr>
         </thead>
         <tbody>
           {meals.map((m) => (
-            <tr key={m.slot} style={{ height: '9mm' }}>
+            <tr key={m.slot} style={{ height: '8mm' }}>
               <td>
                 <strong>{t[m.slot]}</strong>
                 <br />
                 {m.slot}
               </td>
-              <td>{m.text}</td>
+              <td style={{ lineHeight: 1.18 }}>
+                {m.name && (
+                  <>
+                    <strong>{m.name}.</strong>{' '}
+                  </>
+                )}
+                {m.text}
+                {m.note && <strong> {m.note}</strong>}
+              </td>
+              <td style={{ lineHeight: 1.18 }}>
+                <strong>{Math.round(m.m.kcal)} kcal</strong>
+                <br />P {Math.round(m.m.protein)} C {Math.round(m.m.carbs)} F {Math.round(m.m.fat)}
+              </td>
               <td className="fill" />
               <td style={{ textAlign: 'center' }}>
                 <span className="tick" />
@@ -444,6 +471,63 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         ))}
       </div>
       <div className="ruled">Notes</div>
+      <div style={{ height: '1mm' }} />
+    </Page>
+  );
+}
+
+/** Flavourings are left off the day pages, so the recipe gives their amounts. */
+const flavour = (d: Dish): string => d.items.filter(([f]) => FOODS[f].season).map(([f, n]) => portionText(f, n)).join(', ');
+
+function RecipeText({ d }: { d: Dish }) {
+  return (
+    <div style={{ borderTop: '0.3mm solid #EFA21C', paddingTop: '0.8mm', breakInside: 'avoid', marginBottom: '1.5mm' }}>
+      <p style={{ fontSize: '9pt', fontWeight: 700, lineHeight: 1.2 }}>{d.name}</p>
+      <p style={{ marginTop: '0.3mm', lineHeight: 1.22 }}>
+        {flavour(d) && <strong>Flavour: {flavour(d)}. </strong>}
+        {d.steps.map((x, i) => (
+          <span key={x}>
+            {d.steps.length > 1 && <strong>{i + 1} </strong>}
+            {x}{' '}
+          </span>
+        ))}
+        {d.keep === 'rice' && <em>Second tub: freeze the same day.</em>}
+        {d.keep === 'two' && <em>Second tub: fridge, eat the next day.</em>}
+      </p>
+    </div>
+  );
+}
+
+const RECIPE_TITLES = ['Lunches', 'Dinners', 'More dinners', 'Breakfasts and snacks'];
+
+function RecipePage({ profile, part, n }: { profile: UserProfile; part: number; n: number }) {
+  const of = (slot: MealSlot) => dishesFor(slot, profile.menu);
+  const dinners = [...of('Dinner')].sort((a, b) => a.name.localeCompare(b.name));
+  const half = Math.ceil(dinners.length / 2);
+  const dishes = part === 0 ? of('Lunch') : part === 1 ? dinners.slice(0, half) : part === 2 ? dinners.slice(half) : [...of('Breakfast'), ...of('Break'), ...of('Snack'), ...of('Evening')];
+  return (
+    <Page n={n} label="Recipes">
+      <div className="dayhead">
+        <div className="what">
+          <h2 style={{ fontSize: '16pt' }}>{RECIPE_TITLES[part]}</h2>
+          <p style={{ marginTop: '0.8mm' }}>
+            {part === 0 ? 'Your amounts for one portion are on the day page. Double them to make two.' : 'Your amounts are on the day page.'}
+          </p>
+        </div>
+      </div>
+      <div style={part === 3 ? { columns: 2, columnGap: '5mm' } : undefined}>
+        {dishes.map((d) => (
+          <RecipeText key={d.id} d={d} />
+        ))}
+      </div>
+      {part === 3 && (
+        <div className="box">
+          <p>
+            <strong>Allergies:</strong> {ALLERGENS}
+          </p>
+        </div>
+      )}
+      {part > 0 && <div className="ruled">Notes</div>}
       <div style={{ height: '1mm' }} />
     </Page>
   );
@@ -663,8 +747,8 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
 }
 
 /**
- * The pages of one volume: cover, targets, five weeks of (1 plan page + 7 day pages), four kettlebell
- * pages if the plan has kettlebell sessions, scorecard, back cover. That is 11 or 12 double-sided A4 sheets.
+ * The pages of one volume: cover, targets, five weeks of (1 plan page + 7 day pages), four recipe pages, four
+ * kettlebell pages if the plan has kettlebell sessions, scorecard, back cover. That is 12 or 13 double-sided A4 sheets.
  */
 export function BookletPage({ n, ...props }: BookletProps & { n: number }) {
   if (n === 1) return <Cover {...props} />;
@@ -672,8 +756,9 @@ export function BookletPage({ n, ...props }: BookletProps & { n: number }) {
   const last = pagesIn(props.schedule);
   if (n === last - 1) return <ScorecardPage volume={props.volume} n={n} />;
   if (n === last) return <BackCover {...props} />;
-  if (n > 42) {
-    const id = KB_PAGES[props.volume][n - 43];
+  if (n >= RECIPE_PAGE && n < KB_PAGE) return <RecipePage profile={props.profile} part={n - RECIPE_PAGE} n={n} />;
+  if (n >= KB_PAGE) {
+    const id = KB_PAGES[props.volume][n - KB_PAGE];
     return id === 'tips' ? <KbTipsPage n={n} /> : <KbPage session={kbById(id)} n={n} />;
   }
 

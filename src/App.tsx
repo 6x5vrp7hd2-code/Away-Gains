@@ -4,7 +4,8 @@ import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from './data/equipmentMap';
 import { KB_SESSIONS, kbSession } from './data/kettlebells';
 import type { KbGroup, KbSession } from './data/kettlebells';
 import type { EquipmentItem, SessionId } from './data/equipmentMap';
-import { HEALTH_NOTE, RECIPES, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
+import { AISLES, ALLERGENS, HEALTH_NOTE, KEEP_TEXT, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
+import type { MenuChoice } from './data/menus';
 import { Icon } from './components/Art';
 import { MoveDemo, Player, hasDemo, stepsFor } from './components/MoveDemo';
 import { filmOfSession } from './lib/moves';
@@ -16,11 +17,11 @@ import { PhotoPrompt, PhotosPanel } from './components/Photos';
 import { Welcome } from './components/Welcome';
 import {
   EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, WEEKDAYS, buildSchedule, calcTargets,
-  KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, homeCircuitDays, isHome, isIsoDate, lastSets, loadData, makeBackup, menuForDay,
+  KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, homeCircuitDays, isHome, isIsoDate, lastSets, loadData, makeBackup, mealText, menuForDay,
   movementsFor, nextBlockPhotos, parseBackup, planLabel, portionText, sanitiseProfile, saveData, shoppingList, todayIso
 } from './lib/engine';
 import type {
-  AppData, DayPlan, GalleyLogs, LogKey, Macros, MenuChoice, Movement, Photos, PlanType, SessionLog, SetEntry, Targets, UserProfile,
+  AppData, DayPlan, GalleyLogs, LogKey, Macros, Movement, Photos, PlanType, PlanStep, ScaledMeal, SessionLog, SetEntry, Targets, UserProfile,
   WorkoutLogs
 } from './lib/engine';
 
@@ -1112,6 +1113,124 @@ function Workout({
   );
 }
 
+/** Calories, protein, carbs and fat of one meal, in four boxes. */
+function MealMacros({ m, about = false }: { m: Macros; about?: boolean }) {
+  const cells: [string, string][] = [
+    [num(Math.round(m.kcal)), 'kcal'],
+    [`${Math.round(m.protein)} g`, 'protein'],
+    [`${Math.round(m.carbs)} g`, 'carbs'],
+    [`${Math.round(m.fat)} g`, 'fat']
+  ];
+  return (
+    <dl aria-label={about ? 'Aim for about' : 'In this meal'} className="grid grid-cols-4 gap-1 text-center">
+      {cells.map(([value, name]) => (
+        <div key={name} className="flex flex-col-reverse rounded bg-raised py-1.5">
+          <dt className="text-xs text-dim">{name}</dt>
+          <dd className="font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** One meal of the day, with a button to its recipe. */
+function MealCard({ step, onMake }: { step: PlanStep; onMake: (m: ScaledMeal) => void }) {
+  const meal = step.meal;
+  const macros = meal ? meal.macros : step.aim;
+  return (
+    <li className="card p-3">
+      <div className="flex items-start gap-3">
+        <span className="w-14 shrink-0 rounded bg-carbon py-1 text-center font-semibold tabular-nums">{step.time}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-dim">{step.title}</p>
+          {meal && <p className="text-lg font-semibold leading-tight">{meal.dish.name}</p>}
+          {step.lines.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+        </div>
+        {meal && (
+          <button type="button" onClick={() => onMake(meal)} aria-label={`How to make ${meal.dish.name}`} className="min-h-[44px] shrink-0 rounded bg-amber px-3 text-sm font-bold text-carbon hover:bg-white">
+            How to make
+          </button>
+        )}
+      </div>
+      {meal && <p className="mt-3 text-dim">{mealText(meal)}</p>}
+      {meal?.batch && <p className="mt-1 font-semibold text-amber">{meal.batch === 'first' ? 'Make two: this one and tomorrow’s.' : 'You made this one yesterday.'}</p>}
+      {macros && (
+        <div className="mt-3">
+          {!meal && <p className="mb-1 text-sm text-dim">Aim for about</p>}
+          <MealMacros m={macros} about={!meal} />
+        </div>
+      )}
+      {step.supplements && (
+        <details className="more mt-2">
+          <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-semibold text-dim">
+            <Icon name="right" className="chevron h-4 w-4 shrink-0" /> Supplements
+          </summary>
+          <ul className="space-y-1 text-dim">
+            {step.supplements.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  );
+}
+
+/** Full-screen recipe with the person's own amounts. */
+function Recipe({ meal, onClose }: { meal: ScaledMeal; onClose: () => void }) {
+  const main = meal.slot === 'Lunch' || meal.slot === 'Dinner';
+  const [portions, setPortions] = useState(meal.batch === 'first' ? 2 : 1);
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    const key = (e: { key: string }) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', key);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div role="dialog" aria-modal="true" aria-label={meal.dish.name} className="fixed inset-0 z-40 overflow-y-auto bg-carbon text-white">
+      <div className="mx-auto max-w-md px-5 pb-12 pt-[max(12px,env(safe-area-inset-top))]">
+        <button type="button" onClick={onClose} className="inline-flex min-h-[44px] items-center gap-1 pr-4 font-semibold text-amber">
+          <Icon name="left" /> Back to my day
+        </button>
+        <h2 className="display mt-3 text-3xl">{meal.dish.name}</h2>
+        <p className="mb-2 mt-4 text-sm text-dim">Each portion</p>
+        <MealMacros m={meal.macros} />
+        {main && (
+          <div className="mt-6">
+            <p className="mb-2 font-semibold">Portions to make</p>
+            <Choice<number> label="Portions to make" value={portions} options={[1, 2].map((n) => ({ id: n, label: String(n) }))} onChange={setPortions} />
+          </div>
+        )}
+        <h3 className="mb-2 mt-6 text-xl">What you need</h3>
+        <ul className="divide-y divide-rail">
+          {meal.items.map((i) => (
+            <li key={i.food} className="py-2">
+              {portionText(i.food, i.amount * portions)}
+            </li>
+          ))}
+        </ul>
+        {main && <p className="mt-2 text-sm text-dim">Weigh everything raw or dry{portions > 1 ? ', then split it evenly when it is cooked' : ''}.</p>}
+        <h3 className="mb-2 mt-6 text-xl">What to do</h3>
+        <ol className="space-y-3">
+          {meal.dish.steps.map((x, i) => (
+            <li key={x} className="flex gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-amber text-sm font-bold text-carbon">{i + 1}</span>
+              <span className="pt-0.5">{x}</span>
+            </li>
+          ))}
+        </ol>
+        {meal.dish.keep && <p className="mt-6 rounded bg-raised p-4">{KEEP_TEXT[meal.dish.keep]}</p>}
+        <p className="mt-6 text-sm text-dim">{ALLERGENS}</p>
+      </div>
+    </div>
+  );
+}
+
 function TodayTab({
   profile, patch, day, today, targets, workouts, schedule, galleyLog, onGalley, onLog, onToday, picked
 }: {
@@ -1132,6 +1251,7 @@ function TodayTab({
   const [gym, setGym] = useState<'work' | 'home'>(day.gym);
   const [running, setRunning] = useState(false);
   const [kbRunning, setKbRunning] = useState(false);
+  const [making, setMaking] = useState<ScaledMeal | null>(null);
   const [kbPick, setKbPick] = useState<KbSession | null>(null);
   const kb = kbPick ?? (day.kb != null ? kbSession(day.kb) : null);
   const kbDone = Boolean(workouts[day.iso]?.[KB_LOG]?.done);
@@ -1149,7 +1269,7 @@ function TodayTab({
   const list = shoppingList(profile, targets, schedule.filter((d) => d.week === day.week));
   const isToday = day.iso === today;
   const times = dayTimes(profile, { type: day.type, express, kb: day.kb });
-  const plan = dailyPlan(profile, targets, { type: day.type, express, kb: day.kb }, menu, RECIPES[menu.id], Boolean(session), canteen);
+  const plan = dailyPlan(profile, targets, { type: day.type, express, kb: day.kb }, menu, Boolean(session), canteen);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -1223,42 +1343,13 @@ function TodayTab({
         </p>
         <ol className="space-y-3">
           {plan.map((step) => {
-            const open = step.kind === 'meal' || step.kind === 'workout' || step.kind === 'kb';
+            if (step.kind === 'meal') return <MealCard key={step.title + step.time} step={step} onMake={setMaking} />;
+            const open = step.kind === 'workout' || step.kind === 'kb';
             const body = (
               <div className="pb-4 pl-[68px] pr-2">
                 {step.lines.map((l) => (
                   <p key={l} className="mb-1 text-dim">{l}</p>
                 ))}
-                {step.meal && (
-                  <ul className="mt-2 space-y-1">
-                    {step.meal.items.map((i) => (
-                      <li key={i.food} className="flex gap-2">
-                        <span className="text-amber">•</span>
-                        {portionText(i.food, i.amount)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {step.recipe && (
-                  <>
-                    <p className="mt-3 font-semibold">How to make it</p>
-                    <ol className="mt-1 list-decimal space-y-1 pl-5 text-dim">
-                      {step.recipe.map((r) => (
-                        <li key={r}>{r}</li>
-                      ))}
-                    </ol>
-                  </>
-                )}
-                {step.supplements && (
-                  <>
-                    <p className="mt-3 font-semibold">Supplements</p>
-                    <ul className="mt-1 space-y-1 text-dim">
-                      {step.supplements.map((x) => (
-                        <li key={x}>{x}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
                 {step.kind === 'kb' && step.moves && (
                   <>
                     <div className="mt-3">
@@ -1316,7 +1407,6 @@ function TodayTab({
                 <details className="more" open={step.kind === 'workout' || step.kind === 'kb'}>
                   <summary className="flex min-h-[60px] cursor-pointer items-center gap-3 px-3 py-2">
                     {head}
-                    {step.meal && <span className="text-sm text-dim">{Math.round(step.meal.macros.kcal)} kcal</span>}
                     <Icon name="right" className="chevron h-5 w-5 shrink-0 text-dim" />
                   </summary>
                   {body}
@@ -1335,26 +1425,38 @@ function TodayTab({
       <div className="space-y-2">
         {list.length > 0 && (
           <More title="Shopping list for this week">
-            <ul className="divide-y divide-rail">
-              {list.map((i) => (
-                <li key={i.food} className="flex justify-between gap-4 py-2">
-                  <span>{i.name}</span>
-                  <span className="shrink-0 font-semibold">{i.amount}</span>
-                </li>
-              ))}
-            </ul>
+            <p className="mb-4 text-dim">Everything for every meal and snack you make this week. Check your cupboard before you buy.</p>
+            <div className="space-y-5">
+              {AISLES.map((aisle) => {
+                const lines = list.filter((i) => i.aisle === aisle);
+                return (
+                  lines.length > 0 && (
+                    <div key={aisle}>
+                      <p className="font-semibold text-amber">{aisle}</p>
+                      <ul className="divide-y divide-rail">
+                        {lines.map((i) => (
+                          <li key={i.id} className="flex justify-between gap-4 py-2">
+                            <span>{i.name}</span>
+                            <span className="shrink-0 font-semibold">{i.amount}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                );
+              })}
+            </div>
           </More>
         )}
-        {(day.type === 'shift' || home) && !canteen && (
-          <More title="Change the menu">
+        {!canteen && (
+          <More title="Change what I eat">
             <Choice<MenuChoice>
               label="Menu"
               value={profile.menu}
               options={[
-                { id: 'rotate', label: 'New menu each week' },
-                { id: 'A', label: 'Chicken and rice' },
-                { id: 'B', label: 'Beef chilli' },
-                { id: 'C', label: 'Turkey and salmon' }
+                { id: 'mixed', label: 'Everything' },
+                { id: 'no_fish', label: 'No fish' },
+                { id: 'no_red', label: 'No red meat' }
               ]}
               onChange={(m) => patch({ menu: m })}
             />
@@ -1404,6 +1506,7 @@ function TodayTab({
         </More>
       </div>
 
+      {making && <Recipe meal={making} onClose={() => setMaking(null)} />}
       {kbRunning && kb && (
         <KbRunner
           session={kb}
@@ -2045,7 +2148,8 @@ export default function App() {
   const [saveFailed, setSaveFailed] = useState(false);
 
   const [started, setStarted] = useState(false);
-  const [home, setHome] = useState(false);
+  // The front page shows every time the app is opened.
+  const [home, setHome] = useState(true);
   const [tab, setTab] = useState<Tab>('today');
   const [volume, setVolume] = useState<Volume>(1);
   const [dated, setDated] = useState(true);
@@ -2078,6 +2182,24 @@ export default function App() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [profile.planType, profile.shiftStart, profile.shiftHours]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Phones keep an installed app in memory, so coming back after a while counts as opening it again.
+  // Never while a workout, timer or recipe is on screen.
+  useEffect(() => {
+    let left = 0;
+    const back = () => {
+      if (document.visibilityState === 'hidden') left = Date.now();
+      else if (left && Date.now() - left > 15 * 60000 && !document.querySelector('[role="dialog"]')) {
+        setHome(true);
+        setStarted(false);
+        setTab('today');
+        setPickedDay(null);
+        window.scrollTo(0, 0);
+      }
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
 
   const targets = useMemo(() => calcTargets(profile), [profile]);
   const schedule = useMemo(() => buildSchedule(profile), [profile]);
