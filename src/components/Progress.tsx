@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { LIMITS, MEASURES, SESSION_SHORT, daysBetween, formatDate } from '../lib/engine';
 import type { BodyEntry, DayPlan, Measure, Movement, Photos, Track, UserProfile, WorkoutLogs } from '../lib/engine';
 import { GROUPS, GROUP_OF, exercise, isTimed } from '../lib/library';
-import { best, bestSingle, byWeek, doneNames, milestone, muscleSets, pastWorkouts, plannedSets, totals, visits } from '../lib/tracking';
+import { best, bestSingle, byWeek, doneNames, lastTrained, milestone, muscleSets, pastWorkouts, plannedSets, totals, visits } from '../lib/tracking';
 import type { Mark } from '../lib/tracking';
 import { muscleFilm } from '../lib/moves';
 import type { Muscle } from '../lib/rig';
@@ -12,7 +12,7 @@ import { LineChart, WeekBars } from './Charts';
 import { ExerciseSheet } from './Library';
 import { Player } from './MoveDemo';
 import { PhotosPanel } from './Photos';
-import { Button, Choice, Still, cleanLong, num } from './ui';
+import { Button, Choice, Still, cleanLong, num, setText } from './ui';
 
 const NAMES: Record<Measure, string> = { weight: 'Weight', waist: 'Waist', chest: 'Chest', hips: 'Hips', arm: 'Upper arm', thigh: 'Thigh' };
 const unitOf = (m: Measure) => (m === 'weight' ? 'kg' : 'cm');
@@ -29,7 +29,7 @@ function Section({ title, text, children }: { title: string; text?: string; chil
 
 function Benchmark({ name, mark, onGoal, onOpen }: { name: string; mark: Mark; onGoal: (n: number | null) => void; onOpen: () => void }) {
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState('');
+  const [text, setText2] = useState('');
   const hit = mark.now >= mark.to;
   const gap = Math.round((mark.to - mark.now) * 10) / 10;
   return (
@@ -45,11 +45,11 @@ function Benchmark({ name, mark, onGoal, onOpen }: { name: string; mark: Mark; o
       <div className="mt-3 h-2 rounded-full bg-rail"><div className="h-2 rounded-full bg-amber" style={{ width: `${Math.min(100, (mark.now / mark.to) * 100)}%` }} /></div>
       <div className="mt-1 flex min-h-[44px] items-center justify-between gap-3">
         <p className="text-sm">{!mark.now ? 'Not done yet' : hit ? 'Target reached' : `${num(gap)} ${mark.unit} to go`}</p>
-        <button type="button" onClick={() => { setText(mark.own ? String(mark.to) : ''); setEditing(!editing); }} className="min-h-[44px] text-sm font-semibold text-dim hover:text-white">{mark.own ? 'Change target' : 'Set my own'}</button>
+        <button type="button" onClick={() => { setText2(mark.own ? String(mark.to) : ''); setEditing(!editing); }} className="min-h-[44px] text-sm font-semibold text-dim hover:text-white">{mark.own ? 'Change target' : 'Set my own'}</button>
       </div>
       {editing && (
         <div className="mt-1 flex items-center gap-2">
-          <input className="field flex-1" aria-label={`Target for ${name} in ${mark.unit}`} inputMode="decimal" placeholder={mark.unit} value={text} onChange={(e) => setText(cleanLong(e.target.value, mark.unit === 'kg'))} />
+          <input className="field flex-1" aria-label={`Target for ${name} in ${mark.unit}`} inputMode="decimal" placeholder={mark.unit} value={text} onChange={(e) => setText2(cleanLong(e.target.value, mark.unit === 'kg'))} />
           <Button onClick={() => { const n = Number(text); if (n >= 1 && n <= 1000) { onGoal(n); setEditing(false); } }}>Save</Button>
           {mark.own && <Button onClick={() => { onGoal(null); setEditing(false); }}>Clear</Button>}
         </div>
@@ -152,6 +152,7 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
   const [lift, setLift] = useState('');
   const [sheet, setSheet] = useState('');
   const [back, setBack] = useState(false);
+  const [allBest, setAllBest] = useState(false);
   const [all, setAll] = useState(false);
   const weeks = useMemo(() => byWeek(workouts, start), [workouts, start]);
   const ever = useMemo(() => totals(workouts, () => true), [workouts]);
@@ -159,7 +160,10 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
   const mains = useMemo(() => [...new Set(schedule.filter((d) => d.session).map((d) => movesOn(d)[0]).filter((m) => m && !isTimed(m.setsReps)).map((m) => m.name))], [schedule, movesOn]);
   const done = useMemo(() => muscleSets(workouts, inWeek), [workouts, week, start]); // eslint-disable-line react-hooks/exhaustive-deps
   const plan = useMemo(() => plannedSets(schedule.filter((d) => d.week === week + 1), movesOn), [schedule, week, movesOn]);
-  const lit = (Object.keys(GROUP_OF) as Muscle[]).filter((m) => done[GROUP_OF[m]] > 0);
+  const since = useMemo(() => lastTrained(workouts, today), [workouts, today]);
+  const [map, setMap] = useState<'week' | 'fresh'>('week');
+  const fresh = (g: (typeof GROUPS)[number]) => (since[g] ?? 99) >= 2;
+  const lit = (Object.keys(GROUP_OF) as Muscle[]).filter((m) => (map === 'week' ? done[GROUP_OF[m]] > 0 : fresh(GROUP_OF[m])));
   const film = useMemo(() => muscleFilm(lit), [lit.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const past = useMemo(() => pastWorkouts(workouts), [workouts]);
   const chosen = names.includes(lift) ? lift : names.find((n) => mains.includes(n)) ?? names[0];
@@ -176,7 +180,7 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
         <h1 className="display text-4xl sm:text-5xl">Progress</h1>
         <p className="mt-2 text-dim">Week {week + 1} of 10</p>
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-          {[[`${now.workouts} of ${planned}`, 'workouts this week'], [num(now.sets), 'sets this week'], [num(now.kg), 'kg this week']].map(([v, k]) => (
+          {[[`${now.workouts} of ${planned}`, 'sessions this week'], [num(now.sets), 'sets this week'], [num(now.kg), 'kg this week']].map(([v, k]) => (
             <div key={k} className="card flex flex-col-reverse px-1 py-3"><dt className="text-sm leading-tight text-dim">{k}</dt><dd className="display text-2xl">{v}</dd></div>
           ))}
         </dl>
@@ -224,14 +228,40 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
           <p className="card p-4 text-dim">Your strength chart starts with your first logged workout.</p>
         )}
       </Section>
+
+      {names.length > 0 && (
+        <Section title="Personal records">
+          <ul className="card divide-y divide-rail px-3">
+            {(allBest ? names : names.slice(0, 6)).map((n) => {
+              const r = best(visits(workouts, n));
+              const secs = isTimed(exercise(n)?.setsReps ?? '');
+              const when = r.heavy?.iso ?? r.reps?.iso;
+              return (
+                <li key={n}>
+                  <button type="button" onClick={() => setSheet(n)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <Still name={n} />
+                    <span className="min-w-0 flex-1"><span className="block font-semibold leading-tight">{n}</span><span className="text-sm text-dim">{when && formatDate(when)}</span></span>
+                    <span className="shrink-0 font-semibold">{r.heavy ? setText(r.heavy.set, secs) : `${r.reps?.n} ${secs ? 'sec' : 'reps'}`}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {names.length > 6 && !allBest && <div className="mt-3"><Button onClick={() => setAllBest(true)}>Show all {names.length}</Button></div>}
+        </Section>
+      )}
       </>)}
       {part === 'muscles' && (<>
-      <Section title="Muscles this week" text="Sets done against the sets in your plan. Amber muscles have been trained.">
+      <Section title="Muscles">
         <div className="card p-4">
+          <div className="mb-3"><Choice<'week' | 'fresh'> label="Muscle map" value={map} options={[{ id: 'week', label: 'Trained this week' }, { id: 'fresh', label: 'Fresh now' }]} onChange={setMap} /></div>
+          <p className="text-sm text-dim">{map === 'week' ? 'Amber muscles have been trained this week.' : 'Amber muscles have had at least two days’ rest and are ready to train.'}</p>
           <div className="mx-auto max-w-sm">
-            <Player key={lit.join()} film={film} label={`Trained this week: ${GROUPS.filter((g) => done[g] > 0).join(', ') || 'nothing yet'}`} face={back ? 180 : 0} className="w-full" />
+            <Player key={lit.join()} film={film} label={map === 'week' ? `Trained this week: ${GROUPS.filter((g) => done[g] > 0).join(', ') || 'nothing yet'}` : `Fresh now: ${GROUPS.filter(fresh).join(', ') || 'none'}`} face={back ? 180 : 0} className="w-full" />
             <div className="flex justify-center"><Choice<string> label="View" value={back ? 'back' : 'front'} options={[{ id: 'front', label: 'Front' }, { id: 'back', label: 'Back' }]} onChange={(v) => setBack(v === 'back')} /></div>
           </div>
+          {map === 'week' ? (
+            <>
           <ul className="mt-5 space-y-3">
             {GROUPS.filter((g) => plan[g] || done[g]).map((g) => (
               <li key={g}>
@@ -240,7 +270,18 @@ export function ProgressTab({ profile, workouts, schedule, today, movesOn, track
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-sm text-dim">A set counts as one for the main muscle and half for muscles that help. Kettlebell sessions are not counted.</p>
+          <p className="mt-4 text-sm text-dim">Sets done against the sets in your plan. A set counts as one for the main muscle and half for muscles that help. Kettlebell sessions and circuits are not counted as sets.</p>
+            </>
+          ) : (
+            <ul className="mt-5 divide-y divide-rail">
+              {GROUPS.map((g) => (
+                <li key={g} className="flex justify-between gap-4 py-2">
+                  <span>{g}<span className="block text-sm text-dim">{since[g] === null ? 'Not trained yet' : since[g] === 0 ? 'Trained today' : since[g] === 1 ? 'Trained yesterday' : `Trained ${since[g]} days ago`}</span></span>
+                  <span className={`font-semibold ${fresh(g) ? 'text-amber' : 'text-dim'}`}>{fresh(g) ? 'Fresh' : 'Recovering'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </Section>
       </>)}

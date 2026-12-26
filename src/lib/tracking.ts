@@ -1,6 +1,7 @@
 /** Sums over the logged workouts: records, weekly totals, sets per muscle and milestones. */
 import { KB_LOG, daysBetween } from './engine';
 import type { AppData, DayPlan, Movement, SetEntry, WorkoutLogs } from './engine';
+import { CIRCUITS, KB_SESSIONS } from '../data/kettlebells';
 import { GROUPS, exercise } from './library';
 import type { Group } from './library';
 
@@ -146,7 +147,22 @@ export function pastWorkouts(logs: AppData['workouts']): { iso: string; key: str
     .reverse()
     .flatMap((iso) =>
       Object.entries(logs[iso]).flatMap(([key, l]) =>
-        started(l) && l ? [{ iso, key, name: key === KB_LOG ? 'Kettlebells' : l.name, mins: l.mins, done: l.done, t: totals({ [iso]: { [key]: l } }, () => true) }] : []
+        started(l) && l ? [{ iso, key, name: key === KB_LOG ? l.name ?? 'Kettlebells' : l.name, mins: l.mins, done: l.done, t: totals({ [iso]: { [key]: l } }, () => true) }] : []
       )
     );
+}
+
+/** Days since each muscle was last trained, or null if it never has been. Named kettlebell sessions and circuits count too. */
+export function lastTrained(logs: WorkoutLogs, today: string): Record<Group, number | null> {
+  const out = Object.fromEntries(GROUPS.map((g) => [g, null])) as Record<Group, number | null>;
+  const mark = (name: string, days: number) => exercise(name)?.groups.forEach((g) => (out[g] = Math.min(out[g] ?? days, days)));
+  Object.entries(logs).forEach(([iso, day]) => {
+    const days = daysBetween(iso, today);
+    if (days < 0) return;
+    Object.entries(day).forEach(([key, l]) => {
+      Object.entries(l?.sets ?? {}).forEach(([n, sets]) => sets.some(isLogged) && mark(n, days));
+      if (key === KB_LOG && l?.done) [...KB_SESSIONS, ...CIRCUITS].find((x) => x.name === l.name)?.items.forEach((x) => mark(x.move, days));
+    });
+  });
+  return out;
 }

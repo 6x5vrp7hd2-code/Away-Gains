@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from './data/equipmentMap';
-import { KB_SESSIONS, kbSession } from './data/kettlebells';
+import { CIRCUITS, KB_SESSIONS, kbSession, sessionWord } from './data/kettlebells';
 import type { KbGroup, KbSession } from './data/kettlebells';
 import type { EquipmentItem, SessionId } from './data/equipmentMap';
 import { AISLES, ALLERGENS, HEALTH_NOTE, KEEP_TEXT, SUPPLEMENTS, SUPPLEMENT_SAFETY } from './data/menus';
@@ -12,7 +12,7 @@ import { filmOfSession } from './lib/moves';
 import type { IconName } from './components/Art';
 import { BookletPage, BookletSheet, PrintableBooklet, pagesIn, sidesOf } from './components/Booklet';
 import type { BookletProps, Volume } from './components/Booklet';
-import { LogoMark, Wordmark } from './components/Logo';
+import { Emblem } from './components/Logo';
 import { PhotoPrompt } from './components/Photos';
 import { Welcome } from './components/Welcome';
 import {
@@ -191,6 +191,35 @@ function HomeGymFields({ profile, patch }: { profile: UserProfile; patch: Patch 
   );
 }
 
+/** Which days go on travelling, and what to do that morning. */
+function TravelFields({ profile, patch }: { profile: UserProfile; patch: Patch }) {
+  const any = profile.travelOut !== 'none' || profile.travelBack !== 'none' || Object.values(profile.travelDates).some(Boolean);
+  const bells = profile.homeEquipment.includes('kettlebells') && profile.workEquipment.includes('kettlebells');
+  return (
+    <div className="space-y-5 border-t border-rail pt-5">
+      <div>
+        <p className="text-lg font-semibold">Travel days</p>
+        <p className="mt-1 text-sm text-dim">No gym workout on these days. The workout moves to your next training day.</p>
+      </div>
+      <div>
+        <p className="mb-2 text-dim">Going to work, I travel</p>
+        <Choice<UserProfile['travelOut']> label="Going to work" value={profile.travelOut} options={[{ id: 'none', label: 'No travel day' }, { id: 'before', label: 'The day before I start' }, { id: 'first', label: 'On my first day' }]} onChange={(travelOut) => patch({ travelOut })} />
+      </div>
+      <div>
+        <p className="mb-2 text-dim">Going home, I travel</p>
+        <Choice<UserProfile['travelBack']> label="Going home" value={profile.travelBack} options={[{ id: 'none', label: 'No travel day' }, { id: 'last', label: 'On my last day' }, { id: 'after', label: 'The day after I finish' }]} onChange={(travelBack) => patch({ travelBack })} />
+      </div>
+      {any && (
+        <div>
+          <p className="mb-2 text-dim">20 to 30-minute session in the morning, before I travel</p>
+          <Choice<UserProfile['travelSession']> label="Morning session on travel days" value={profile.travelSession} options={[{ id: 'none', label: 'No session' }, { id: 'kb', label: 'Kettlebells' }, { id: 'circuit', label: 'Circuit, no equipment' }]} onChange={(travelSession) => patch({ travelSession })} />
+          {profile.travelSession === 'kb' && !bells && <p className="mt-2 text-sm text-dim">Where you have no kettlebell, you get the no-equipment circuit instead.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RotaFields({ profile, patch }: { profile: UserProfile; patch: Patch }) {
   return (
     <div className="space-y-5">
@@ -216,6 +245,7 @@ function RotaFields({ profile, patch }: { profile: UserProfile; patch: Patch }) 
           Plan some workouts while I am at home
         </label>
       )}
+      <TravelFields profile={profile} patch={patch} />
     </div>
   );
 }
@@ -306,8 +336,7 @@ function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Pat
   return (
     <div className="min-h-screen">
       <div className="flex items-center gap-3 p-5 lg:p-10">
-        <LogoMark className="h-9" />
-        <Wordmark className="h-[15px]" />
+        <Emblem className="h-14 w-auto" />
       </div>
       <main className="mx-auto w-full max-w-xl px-5 pb-12 pt-8 lg:flex lg:flex-col lg:justify-center lg:px-10">
         <div className="mb-3 flex gap-2" aria-hidden="true">
@@ -398,7 +427,8 @@ function KbLibrary({ onPick, now }: { onPick: (s: KbSession) => void; now?: stri
     ['Foundation', 'Start here. Learn the six basics.'],
     ['Circuits', 'Five exercises with a short rest after each.'],
     ['Flows', 'Five moves joined up. The bell stays off the floor.'],
-    ['Timed', 'Follow the clock.']
+    ['Timed', 'Follow the clock.'],
+    ['No equipment', 'Bodyweight only, for travel days or a small room.']
   ];
   return (
     <div className="space-y-5">
@@ -407,7 +437,7 @@ function KbLibrary({ onPick, now }: { onPick: (s: KbSession) => void; now?: stri
           <p className="font-semibold">{g}</p>
           <p className="mb-2 text-sm text-dim">{text}</p>
           <ul className="space-y-2">
-            {KB_SESSIONS.filter((x) => x.group === g).map((x) => (
+            {[...KB_SESSIONS, ...CIRCUITS].filter((x) => x.group === g).map((x) => (
               <li key={x.id}>
                 <button type="button" onClick={() => onPick(x)} className={`flex min-h-[60px] w-full items-center gap-3 rounded border-2 p-3 text-left ${x.id === now ? 'border-amber bg-carbon' : 'border-transparent bg-raised hover:bg-rail'}`}>
                   <span className="flex-1">
@@ -490,7 +520,7 @@ function KbRunner({ session, early, done, onDone, onClose }: { session: KbSessio
         <button type="button" onClick={onClose} className="min-h-[44px] pr-4 font-semibold text-dim hover:text-white">
           Close
         </button>
-        <p className="font-semibold">Kettlebells</p>
+        <p className="font-semibold">{sessionWord(session)}</p>
         {finished || !at ? (
           <span className="w-16" />
         ) : (
@@ -532,8 +562,12 @@ function KbRunner({ session, early, done, onDone, onClose }: { session: KbSessio
             </ul>
             <h3 className="mb-2 mt-6 text-xl">The moves</h3>
             <KbMoves session={session} />
-            <h3 className="mb-1 mt-6 text-xl">Choosing your bell</h3>
-            <p className="text-dim">{session.bell}</p>
+            {session.bell && (
+              <>
+                <h3 className="mb-1 mt-6 text-xl">Choosing your bell</h3>
+                <p className="text-dim">{session.bell}</p>
+              </>
+            )}
             {session.note && <p className="mt-2 text-dim">{session.note}</p>}
             {least !== most && (
               <div className="mt-6">
@@ -731,7 +765,7 @@ function DayStrip({ day, schedule, today, done, onDay }: { day: DayPlan; schedul
           {schedule.slice((week - 1) * 7, week * 7).map((d) => {
             const on = d.iso === day.iso;
             return (
-              <button key={d.iso} type="button" aria-pressed={on} aria-label={`${d.iso === today ? 'Today, ' : ''}${d.weekday} ${formatDate(d.iso)}, ${d.session ? WORKOUT_NAME[d.session] : 'rest'}${done.has(d.iso) ? ', done' : ''}`} onClick={() => onDay(d.iso)} className={`flex min-h-[60px] flex-col items-center justify-center rounded ${on ? 'bg-raised' : 'hover:bg-plate'} ${d.iso === today ? 'outline outline-1 outline-white/60' : ''}`}>
+              <button key={d.iso} type="button" aria-pressed={on} aria-label={`${d.iso === today ? 'Today, ' : ''}${d.weekday} ${formatDate(d.iso)}, ${d.session ? WORKOUT_NAME[d.session] : d.travel ? 'travel' : 'rest'}${done.has(d.iso) ? ', done' : ''}`} onClick={() => onDay(d.iso)} className={`flex min-h-[60px] flex-col items-center justify-center rounded ${on ? 'bg-raised' : 'hover:bg-plate'} ${d.iso === today ? 'outline outline-1 outline-white/60' : ''}`}>
                 <span className="text-xs text-dim">{d.weekday.slice(0, 1)}</span>
                 <span className="font-semibold leading-tight">{Number(d.iso.slice(8))}</span>
                 <span className="mt-0.5 grid h-3 place-items-center">{done.has(d.iso) ? <Icon name="check" className="h-3.5 w-3.5 text-amber" /> : <span className={`h-1.5 w-1.5 rounded-full ${d.session || d.kb != null ? 'bg-amber' : 'bg-transparent'}`} />}</span>
@@ -769,12 +803,12 @@ const setsIn = (moves: Movement[], log: SessionLog) => ({
 });
 const DayTitle = ({ view, home }: { view: Day; home: boolean }) => (
   <p className="text-dim">
-    {view.isToday ? 'Today' : view.day.weekday}, {formatDate(view.day.iso)} · Day {view.day.day} of 70{home ? '' : ` · ${PLACE[view.day.type]}`}
+    {view.isToday ? 'Today' : view.day.weekday}, {formatDate(view.day.iso)} · Day {view.day.day} of 70{home ? '' : ` · ${view.day.travel ? 'Travel day' : PLACE[view.day.type]}`}
   </p>
 );
 
 function TodayTab({ view, profile, strip, onStart, onKb, onTrain, onFood, onPlan }: { view: Day; profile: UserProfile; strip: ReactNode; onStart: () => void; onKb: () => void; onTrain: () => void; onFood: () => void; onPlan: () => void }) {
-  const { session, moves, log, kb, kbDone, steps, food, eaten, times } = view;
+  const { session, moves, log, kb, kbDone, day, steps, food, eaten, times } = view;
   const sets = setsIn(moves, log);
   const main = 'mt-4 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white';
   return (
@@ -806,14 +840,14 @@ function TodayTab({ view, profile, strip, onStart, onKb, onTrain, onFood, onPlan
           </>
         ) : (
           <>
-            <h1 className="display text-3xl sm:text-4xl">{kb ? 'Kettlebells' : 'Rest day'}</h1>
-            <p className="mt-1 text-dim">{kb ? 'No gym workout today.' : 'No workout. Hit your steps and eat to plan.'}</p>
+            <h1 className="display text-3xl sm:text-4xl">{day.travel ? 'Travel day' : kb ? sessionWord(kb) : 'Rest day'}</h1>
+            <p className="mt-1 text-dim">{day.travel ? (kb ? 'No gym workout. Do this before you leave.' : 'No workout today.') : kb ? 'No gym workout today.' : 'No workout. Hit your steps and eat to plan.'}</p>
           </>
         )}
         {kb && times.kb && (
           <div className={`flex items-center justify-between gap-4 ${session ? 'mt-5 border-t border-rail pt-4' : 'mt-4'}`}>
             <div>
-              <p className="text-sm text-dim">{session ? 'Kettlebells at ' : ''}{times.kb} · {kb.minutes} minutes</p>
+              <p className="text-sm text-dim">{session ? `${sessionWord(kb)} at ` : ''}{times.kb} · {kb.minutes} minutes</p>
               <p className="font-semibold">{kb.name}</p>
             </div>
             {kbDone ? <p className="flex items-center gap-2 font-semibold text-amber"><Icon name="check" /> Done</p> : <Button kind={session ? 'plain' : 'main'} onClick={onKb}>Start</Button>}
@@ -854,7 +888,7 @@ function TodayTab({ view, profile, strip, onStart, onKb, onTrain, onFood, onPlan
   );
 }
 
-function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, onStart, onKb, onPick, onGym, onSwap, onRoutine, onKbPick, onPlan }: {
+function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, onStart, onKb, onPick, onGym, onTravel, onSwap, onRoutine, onKbPick, onPlan }: {
   view: Day;
   profile: UserProfile;
   workouts: WorkoutLogs;
@@ -868,6 +902,7 @@ function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, o
   onKb: () => void;
   onPick: (s: SessionId) => void;
   onGym: (g: 'work' | 'home') => void;
+  onTravel: (on: boolean) => void;
   onSwap: (from: string, to: string | null, always: boolean) => void;
   onRoutine: (id: string) => void;
   onKbPick: (s: KbSession) => void;
@@ -887,7 +922,7 @@ function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, o
         <DayTitle view={view} home={isHome(profile)} />
       </div>
       <section>
-        <h1 className="display text-3xl sm:text-4xl">{session ? WORKOUT_NAME[session] : 'Rest day'}</h1>
+        <h1 className="display text-3xl sm:text-4xl">{session ? WORKOUT_NAME[session] : day.travel ? 'Travel day' : 'Rest day'}</h1>
         {session ? (
           <>
             <p className="mt-1 text-dim">{moves.length} exercises · {sets.all} sets · about {view.express ? 35 : 55} minutes{view.express ? ' · short session before work' : ''}</p>
@@ -927,11 +962,17 @@ function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, o
             )}
           </More>
         </div>
+        {!isHome(profile) && (
+          <button type="button" role="switch" aria-checked={day.travel} onClick={() => onTravel(!day.travel)} className="card mt-2 flex min-h-[60px] w-full items-center gap-4 px-5 text-left">
+            <span className="flex-1 text-lg font-semibold">I’m travelling this day</span>
+            <span className={`relative h-8 w-14 shrink-0 rounded-full ${day.travel ? 'bg-amber' : 'bg-rail'}`}><span className={`absolute top-1 h-6 w-6 rounded-full bg-white ${day.travel ? 'right-1' : 'left-1'}`} /></span>
+          </button>
+        )}
       </section>
 
       {kb && (
         <section>
-          <h2 className="mb-2 text-2xl">Kettlebells today</h2>
+          <h2 className="mb-2 text-2xl">{day.travel ? `${sessionWord(kb)} before you travel` : `${sessionWord(kb)} today`}</h2>
           <div className="card flex items-center justify-between gap-4 p-4">
             <div><p className="font-semibold">{kb.name}</p><p className="text-sm text-dim">{kb.minutes} minutes</p></div>
             {kbDone ? <p className="flex items-center gap-2 font-semibold text-amber"><Icon name="check" /> Done</p> : <Button kind={session ? 'plain' : 'main'} onClick={onKb}>Start</Button>}
@@ -967,11 +1008,11 @@ function TrainTab({ view, profile, workouts, strip, track, setTrack, kit, own, o
       <section className="space-y-2">
         <h2 className="mb-2 text-2xl">More</h2>
         <Row title="Exercise library" text={`${LIBRARY.length} exercises with videos`} icon={<Icon name="train" className="h-6 w-6 text-amber" />} onClick={() => setSheet({ kind: 'library' })} />
-        <Row title="Kettlebell routines" text={`${KB_SESSIONS.length} sessions of 20 to 30 minutes`} icon={<Icon name="train" className="h-6 w-6 text-amber" />} onClick={() => setKbs(true)} />
+        <Row title="Kettlebells and circuits" text={`${KB_SESSIONS.length + CIRCUITS.length} sessions of 20 to 30 minutes`} icon={<Icon name="train" className="h-6 w-6 text-amber" />} onClick={() => setKbs(true)} />
         <Row title="All 70 days" text="Your calendar and printable logbook" icon={<Icon name="calendar" className="h-6 w-6 text-amber" />} onClick={onPlan} />
       </section>
 
-      {kbs && <Sheet title="Kettlebell routines" onClose={() => setKbs(false)}><KbLibrary now={kb?.id} onPick={(x) => { setKbs(false); onKbPick(x); }} /></Sheet>}
+      {kbs && <Sheet title="Kettlebells and circuits" onClose={() => setKbs(false)}><KbLibrary now={kb?.id} onPick={(x) => { setKbs(false); onKbPick(x); }} /></Sheet>}
       {sheet?.kind === 'library' && <LibrarySheet kit={kit} onOpen={(n) => setSheet({ kind: 'library', name: n })} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'library' && sheet.name && <ExerciseSheet name={sheet.name} logs={workouts} note={track.notes[sheet.name]} onNote={(t) => note(sheet.name as string, t)} onClose={() => setSheet({ kind: 'library' })} />}
       {sheet?.kind === 'info' && <ExerciseSheet name={sheet.name as string} logs={workouts} note={track.notes[sheet.name as string]} onNote={(t) => note(sheet.name as string, t)} onSwap={() => setSheet({ kind: 'swap', name: sheet.name as string })} onClose={() => setSheet(null)} />}
@@ -1141,7 +1182,8 @@ function PlanTab({
   const weeks = Array.from({ length: 10 }, (_, w) => schedule.slice(w * 7, w * 7 + 7));
   const sessions = schedule.filter((d) => d.session).length;
   const home = isHome(profile);
-  const circuits = schedule.some((d) => d.kb != null);
+  const circuits = schedule.some((d) => d.kb != null && sessionWord(kbSession(d.kb)) === 'Kettlebells');
+  const floors = schedule.some((d) => d.kb != null && sessionWord(kbSession(d.kb)) === 'Circuit');
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <header>
@@ -1164,7 +1206,7 @@ function PlanTab({
               <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home.{' '}
             </>
           )}
-          {circuits && 'KB marks a kettlebell session. '}Tap a day to open it.
+          {circuits && 'KB marks a kettlebell session. '}{floors && 'C marks a circuit. '}Tap a day to open it.
         </p>
       <div className="grid grid-cols-7 gap-1 text-center text-sm text-dim sm:gap-2">
         {weeks[0].map((d) => (
@@ -1185,14 +1227,14 @@ function PlanTab({
                   key={d.iso}
                   type="button"
                   onClick={() => onOpen(d.iso)}
-                  aria-label={`Day ${d.day}, ${d.weekday} ${formatDate(d.iso)}, ${home ? '' : `${PLACE[d.type]}, `}${d.session ? WORKOUT_NAME[d.session] : 'rest'}${finished ? ', done' : ''}`}
+                  aria-label={`Day ${d.day}, ${d.weekday} ${formatDate(d.iso)}, ${home ? '' : `${PLACE[d.type]}, `}${d.session ? WORKOUT_NAME[d.session] : d.travel ? 'travel' : 'rest'}${finished ? ', done' : ''}`}
                   className={`relative flex min-h-[56px] flex-col items-start justify-between rounded-sm p-1.5 text-left leading-none hover:brightness-125 sm:p-2.5 ${
                     d.session ? `text-carbon ${shift ? 'bg-amber' : 'bg-steel'}` : shift ? 'bg-amber/20 text-amber' : 'bg-raised text-steel'
                   } ${d.iso === today ? 'outline outline-2 outline-offset-2 outline-white' : ''}`}
                 >
                   <span className="text-xs">{d.day}</span>
-                  <span className="text-xs font-semibold leading-none sm:text-base">{d.session ? WORKOUT_WORD[d.session] : 'Rest'}</span>
-                  {d.kb != null && !finished && <span className="absolute right-0.5 top-0.5 rounded-sm bg-carbon px-0.5 text-[9px] font-bold leading-tight text-amber">KB</span>}
+                  <span className="text-xs font-semibold leading-none sm:text-base">{d.session ? WORKOUT_WORD[d.session] : d.travel ? 'Travel' : 'Rest'}</span>
+                  {d.kb != null && !finished && <span className="absolute right-0.5 top-0.5 rounded-sm bg-carbon px-0.5 text-[9px] font-bold leading-tight text-amber">{sessionWord(kbSession(d.kb)) === 'Circuit' ? 'C' : 'KB'}</span>}
                   {finished && (
                     <span className="absolute right-0.5 top-0.5 grid h-5 w-5 place-items-center rounded bg-carbon text-white">
                       <Icon name="check" className="h-4 w-4" />
@@ -1353,6 +1395,7 @@ function SettingsTab({ profile, patch, data, restore, onBooklet }: { profile: Us
     if (JSON.stringify(draft.swaps) !== JSON.stringify(profile.swaps)) notes.push('your exercise swaps changed');
     if (draft.kbCircuits !== profile.kbCircuits) notes.push(draft.kbCircuits ? 'kettlebell sessions added' : 'kettlebell sessions taken out');
     if (!home && (draft.rotation !== profile.rotation || draft.firstShift !== profile.firstShift)) notes.push('all 70 days rearranged around your rota');
+    if (!home && (draft.travelOut !== profile.travelOut || draft.travelBack !== profile.travelBack || draft.travelSession !== profile.travelSession)) notes.push('travel days updated');
     if (draft.startDate !== profile.startDate) notes.push(`day 1 is now ${formatDate(draft.startDate)}`);
     if (draft.shiftStart !== profile.shiftStart || draft.shiftHours !== profile.shiftHours) notes.push('meal, workout and bed times moved to fit your shift');
     if (draft.cateringMode !== profile.cateringMode) notes.push(draft.cateringMode === 'self_catered' ? 'shift meals are now recipes you cook' : 'shift meals now follow the canteen guide');
@@ -1732,8 +1775,8 @@ export default function App() {
       isToday: day.iso === today,
       kbDone: Boolean(workouts[day.iso]?.[KB_LOG]?.done),
       food: day.type === 'leave' ? targets.home : targets.work,
-      times: dayTimes(profile, { type: day.type, express, kb: day.kb }),
-      steps: dailyPlan(profile, targets, { type: day.type, express, kb: day.kb }, menu, Boolean(session), canteen)
+      times: dayTimes(profile, { type: day.type, express, kb: day.kb, travel: day.travel }),
+      steps: dailyPlan(profile, targets, { type: day.type, express, kb: day.kb, travel: day.travel }, menu, Boolean(session), canteen)
     };
   }, [openDay, choice, kbPick, workouts, profile, targets, track, galley, today]);
   const setLog = (key: LogKey, log: SessionLog) => setWorkouts((prev) => ({ ...prev, [openDay.iso]: { ...prev[openDay.iso], [key]: log } }));
@@ -1796,8 +1839,7 @@ export default function App() {
               }}
               className="flex min-h-[44px] items-center gap-3"
             >
-              <LogoMark className="h-8" />
-              <Wordmark className="h-[14px]" />
+              <Emblem className="h-12 w-auto" />
             </button>
             <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-white/10 bg-carbon pb-[env(safe-area-inset-bottom)] md:static md:border-0 md:pb-0">
               {TABS.map((t) => {
@@ -1867,6 +1909,10 @@ export default function App() {
               onKb={() => setRunning('kb')}
               onPick={(session) => setChoice({ ...(choice?.iso === openDay.iso ? choice : {}), iso: openDay.iso, session })}
               onGym={(gym) => setChoice({ ...(choice?.iso === openDay.iso ? choice : {}), iso: openDay.iso, gym })}
+              onTravel={(on) => {
+                setChoice(null);
+                setProfile((prev) => sanitiseProfile({ ...prev, travelDates: { ...prev.travelDates, [openDay.iso]: on } }));
+              }}
               onSwap={swap}
               onRoutine={(id) => setRunning({ own: id })}
               onKbPick={(kb) => {
@@ -1918,7 +1964,7 @@ export default function App() {
           onClose={() => setRunning(null)}
         />
       )}
-      {running === 'kb' && view.kb && <KbRunner session={view.kb} early={openDay.week <= 4} done={view.kbDone && kbPick?.iso !== openDay.iso} onDone={() => setLog(KB_LOG, { done: true, sets: {} })} onClose={() => setRunning(null)} />}
+      {running === 'kb' && view.kb && <KbRunner session={view.kb} early={openDay.week <= 4} done={view.kbDone && kbPick?.iso !== openDay.iso} onDone={() => setLog(KB_LOG, { done: true, sets: {}, name: view.kb?.name })} onClose={() => setRunning(null)} />}
 
       {tab === 'booklet' && <PrintableBooklet {...book} />}
     </>

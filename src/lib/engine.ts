@@ -1,7 +1,7 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
 import { canDo, exercise, isTimed } from './library';
 import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
-import { kbSession } from '../data/kettlebells';
+import { CIRCUIT_FROM, kbSession, sessionWord } from '../data/kettlebells';
 import { FOODS, dishesFor } from '../data/menus';
 import type { Aisle, Dish, FoodId, MealSlot, MenuChoice, Scale } from '../data/menus';
 
@@ -52,6 +52,13 @@ export interface UserProfile {
   ready: boolean;
   /** Exercises changed for good, in the app and the logbook. */
   swaps: Record<string, string>;
+  /** Rota plans: which day is lost to travelling each way. */
+  travelOut: 'none' | 'before' | 'first';
+  travelBack: 'none' | 'last' | 'after';
+  /** What to do on the morning of a travel day. */
+  travelSession: 'none' | 'kb' | 'circuit';
+  /** Single days switched to or from travel, whatever the rota says. */
+  travelDates: Record<string, boolean>;
 }
 
 export const EQUIPMENT_OPTIONS: { id: EquipmentItem; label: string }[] = [
@@ -153,6 +160,10 @@ export const makeDefaultProfile = (): UserProfile => ({
   shiftHours: 10,
   menu: 'mixed',
   swaps: {},
+  travelOut: 'none',
+  travelBack: 'none',
+  travelSession: 'none',
+  travelDates: {},
   ready: false
 });
 
@@ -194,11 +205,11 @@ const circuitsAt = (p: Pick<UserProfile, 'kbCircuits' | 'workEquipment' | 'homeE
   p.kbCircuits && (block === 'shift' ? p.workEquipment : p.homeEquipment).includes('kettlebells');
 
 /** Share of days in the shift or leave block that have a lifting session. */
-export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining'>, block: 'shift' | 'leave'): number {
+export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining' | 'travelOut' | 'travelBack'>, block: 'shift' | 'leave'): number {
   const { on, off } = ROTATIONS[p.rotation];
   const [from, length] = block === 'shift' ? [0, on] : [on, off];
   let sessions = 0;
-  for (let i = 0; i < length; i++) if (trainsOn(from + i, on, off, p.leaveTraining)) sessions++;
+  for (let i = 0; i < length; i++) if (trainsOn(from + i, on, off, p.leaveTraining) && !travelsOn(p, from + i)) sessions++;
   return sessions / length;
 }
 
@@ -283,6 +294,8 @@ export interface DayPlan {
   gym: 'work' | 'home';
   /** How many times this workout has come round before (0 = first). Picks the exercise variations. */
   round: number;
+  /** Travelling, so no gym workout. */
+  travel: boolean;
   /** Number of the kettlebell circuit on this day, or null. Up to two a week, only where there are kettlebells. */
   kb: number | null;
 }
@@ -308,6 +321,7 @@ function homeSchedule(p: UserProfile): DayPlan[] {
       round: full ? count : Math.floor(count / 5),
       kb: circuits.includes(wd) ? kb++ : null,
       express: false,
+      travel: false,
       gym: 'home'
     };
     if (trains) count++;
@@ -327,19 +341,38 @@ const trainsOn = (pos: number, on: number, off: number, leaveTraining: boolean):
   return leaveTraining && off >= 7 && leavePos >= 2 && leavePos < off - 1 && (leavePos - 2) % 3 !== 2;
 };
 
+/** Whether the rota makes this position in the cycle (0 = first day at work) a travel day. */
+function travelsOn(p: Pick<UserProfile, 'rotation' | 'travelOut' | 'travelBack'>, pos: number): boolean {
+  const { on, off } = ROTATIONS[p.rotation];
+  return (
+    (p.travelOut === 'first' && pos === 0) || (p.travelOut === 'before' && pos === on + off - 1) || (p.travelBack === 'last' && pos === on - 1) || (p.travelBack === 'after' && pos === on)
+  );
+}
+
+/** The morning session on a travel day. A kettlebell session needs a bell where the person wakes up; without one it is a circuit. */
+function travelMorning(p: UserProfile, pos: number, on: number, day: number, nth: number): number | null {
+  if (p.travelSession === 'none') return null;
+  const wakesAtWork = pos > 0 && pos <= on;
+  const bells = (wakesAtWork ? p.workEquipment : p.homeEquipment).includes('kettlebells');
+  return p.travelSession === 'kb' && bells ? Math.floor(day / 7) * 2 : CIRCUIT_FROM + nth;
+}
+
 export function buildSchedule(p: UserProfile): DayPlan[] {
   if (isHome(p)) return homeSchedule(p);
   const { on, off } = ROTATIONS[p.rotation];
   const cycle = on + off;
   const days: DayPlan[] = [];
   let count = 0;
+  let trips = 0;
 
   for (let i = 0; i < 70; i++) {
     const iso = addDays(p.startDate, i);
     const pos = (((daysBetween(p.firstShift, iso) % cycle) + cycle) % cycle);
     const onShift = pos < on;
     const leavePos = pos - on;
-    const trains = trainsOn(pos, on, off, p.leaveTraining);
+    const travel = p.travelDates[iso] ?? travelsOn(p, pos);
+    // Workouts carry on in order, so one lost to travelling moves to the next training day.
+    const trains = !travel && trainsOn(pos, on, off, p.leaveTraining);
     days.push({
       day: i + 1,
       week: Math.floor(i / 7) + 1,
@@ -349,11 +382,13 @@ export function buildSchedule(p: UserProfile): DayPlan[] {
       blockDay: onShift ? pos + 1 : leavePos + 1,
       session: trains ? SESSION_ORDER[count % 5] : null,
       round: Math.floor(count / 5),
-      kb: (i % 7 === 1 || i % 7 === 4) && circuitsAt(p, onShift ? 'shift' : 'leave') ? Math.floor(i / 7) * 2 + (i % 7 === 1 ? 0 : 1) : null,
+      travel,
+      kb: travel ? travelMorning(p, pos, on, i, trips) : (i % 7 === 1 || i % 7 === 4) && circuitsAt(p, onShift ? 'shift' : 'leave') ? Math.floor(i / 7) * 2 + (i % 7 === 1 ? 0 : 1) : null,
       express: trains && onShift && pos === on - 1,
       gym: onShift ? 'work' : 'home'
     });
     if (trains) count++;
+    if (travel) trips++;
   }
   return days;
 }
@@ -637,7 +672,7 @@ export interface DayTimes {
   kb: string | null;
 }
 
-type DayKind = Pick<DayPlan, 'type' | 'express'> & { kb?: number | null };
+type DayKind = Pick<DayPlan, 'type' | 'express'> & { kb?: number | null; travel?: boolean };
 
 /**
  * Times are worked out in minutes from waking, so they stay in order across midnight.
@@ -648,7 +683,7 @@ function dayMinutes(p: UserProfile, day: DayKind) {
   const m = baseMinutes(p, day);
   if (day.kb == null) return { ...m, kb: null as number | null };
   // Day workers: 05:00, or 40 minutes before breakfast if that is earlier. Night workers: first thing after waking.
-  const kb = m.wake >= 240 && m.wake <= 480 ? Math.min(300, m.Breakfast - 40) : m.wake;
+  const kb = m.wake >= 240 && m.wake <= 480 ? Math.min(day.travel && day.type === 'leave' ? 1440 : 300, m.Breakfast - 40) : m.wake;
   const wake = Math.min(m.wake, kb - 15);
   const bed = Math.max(wake + 930, m.Evening + 30);
   return { ...m, wake, bed, kb };
@@ -824,7 +859,7 @@ export function dailyPlan(
     out.push({
       time: clock(m.kb),
       at: rel(m.kb),
-      title: 'Kettlebells',
+      title: day.travel ? `${sessionWord(session)} before you travel` : sessionWord(session),
       kind: 'kb',
       moves: session.items.map((x) => x.move),
       lines: [
@@ -1086,6 +1121,10 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     shiftStart: time(raw.shiftStart, d.shiftStart),
     shiftHours: num(raw.shiftHours, LIMITS.shiftHours, d.shiftHours),
     swaps: words(raw.swaps, 60),
+    travelOut: oneOf(raw.travelOut, ['none', 'before', 'first'] as const, d.travelOut),
+    travelBack: oneOf(raw.travelBack, ['none', 'last', 'after'] as const, d.travelBack),
+    travelSession: oneOf(raw.travelSession, ['none', 'kb', 'circuit'] as const, d.travelSession),
+    travelDates: isDict(raw.travelDates) ? Object.fromEntries(Object.entries(raw.travelDates).filter((x): x is [string, boolean] => isIsoDate(x[0]) && typeof x[1] === 'boolean')) : {},
     menu: oneOf(raw.menu, ['mixed', 'no_fish', 'no_red'] as const, d.menu),
     ready: flag(raw.ready, false)
   };

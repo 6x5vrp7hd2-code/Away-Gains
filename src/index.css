@@ -165,6 +165,29 @@ h3 {
   color: #57534d;
 }
 
+.a5 .folio .mark {
+  position: absolute;
+  left: 50%;
+  bottom: -2mm;
+  width: 9mm;
+  height: auto;
+  margin-left: -4.5mm;
+  border-radius: 0.8mm;
+}
+
+.a5 .backmark {
+  display: block;
+  width: 34mm;
+  height: auto;
+  margin-bottom: 5mm;
+}
+
+.a5 .brand {
+  display: block;
+  width: 92mm;
+  height: auto;
+}
+
 .a5 .dayhead {
   display: flex;
   align-items: stretch;

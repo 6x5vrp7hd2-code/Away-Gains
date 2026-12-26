@@ -1,14 +1,13 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import backPhoto from '../assets/back.jpg';
-import brand from '../assets/brand.jpg';
 import chickenPhoto from '../assets/chicken.jpg';
 import handPhoto from '../assets/hand.jpg';
 import heroTall from '../assets/hero-tall.jpg';
 import heroWide from '../assets/hero-wide.jpg';
 import workerPhoto from '../assets/worker.jpg';
 import { BookletPage } from './Booklet';
-import { Wordmark } from './Logo';
+import { Brand, Emblem } from './Logo';
 import { HEALTH_NOTE } from '../data/menus';
 import { buildSchedule, calcTargets } from '../lib/engine';
 import type { UserProfile } from '../lib/engine';
@@ -34,7 +33,7 @@ export function Welcome({ onStart, importer, profile }: { onStart: () => void; i
         </picture>
         <div className="absolute inset-x-0 bottom-0 -z-10 h-56 bg-gradient-to-t from-carbon via-carbon/80 to-transparent md:hidden" />
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center px-5 pb-7 pt-[max(20px,env(safe-area-inset-top))] text-center sm:px-8 md:items-start md:justify-center md:pb-16 md:text-left">
-          <img src={brand} width={847} height={376} alt="Away Gains. Train, fuel, perform." className="w-full max-w-[400px] mix-blend-lighten md:-ml-1 md:max-w-[400px] lg:max-w-[430px]" />
+          <Brand className="w-full max-w-[400px] mix-blend-lighten md:-ml-1 md:max-w-[400px] lg:max-w-[430px]" />
           <h1 className="display mt-4 text-[clamp(2.2rem,11vw,3.3rem)] md:mt-8 md:text-5xl lg:text-6xl">No excuses.</h1>
           <p className="mt-3 max-w-sm text-[clamp(1.05rem,4.9vw,1.25rem)] font-semibold text-amber md:whitespace-nowrap lg:text-2xl">Give it 70 days. See what you’re made of.</p>
           <p className="mt-3 max-w-sm text-white/80">A training and meal plan matched to your body, your goal and your equipment.</p>
@@ -91,7 +90,7 @@ export function Welcome({ onStart, importer, profile }: { onStart: () => void; i
       <footer className="border-t border-rail">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-2">
           <div>
-            <Wordmark className="h-[15px]" />
+            <Emblem className="h-16 w-auto" />
             <p className="mt-5 max-w-md text-sm text-dim">{HEALTH_NOTE}</p>
           </div>
           <div className="md:justify-self-end">

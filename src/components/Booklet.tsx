@@ -3,9 +3,9 @@ import chickenPhoto from '../assets/chicken.jpg';
 import handPhoto from '../assets/hand.jpg';
 import heroTall from '../assets/hero-tall.jpg';
 import prepPhoto from '../assets/prep.jpg';
-import { Wordmark } from './Logo';
+import { Brand, Emblem } from './Logo';
 import { FormFigure } from './Art';
-import { KB_SESSIONS, kbById, kbSession } from '../data/kettlebells';
+import { CIRCUIT_FROM, KB_SESSIONS, kbById, kbSession, sessionWord } from '../data/kettlebells';
 import type { KbSession } from '../data/kettlebells';
 import type { EquipmentItem } from '../data/equipmentMap';
 import { AISLES, ALLERGENS, FOODS, HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY, dishesFor } from '../data/menus';
@@ -40,7 +40,7 @@ const GOAL_TEXT: Record<UserProfile['goal'], string> = {
 };
 
 /** After the weeks come four recipe pages, then four kettlebell pages if the plan has kettlebell sessions. */
-const hasKb = (schedule: DayPlan[]): boolean => schedule.some((d) => d.kb != null);
+const hasKb = (schedule: DayPlan[]): boolean => schedule.some((d) => d.kb != null && d.kb < CIRCUIT_FROM);
 export const pagesIn = (schedule: DayPlan[]): number => (hasKb(schedule) ? 52 : 48);
 export const sidesOf = (schedule: DayPlan[]): SheetSide[] => impose(pagesIn(schedule));
 /** Recipe pages: lunches, dinners, more dinners, then breakfasts and snacks. */
@@ -58,6 +58,7 @@ function Page({ n, label, children }: { n: number; label: string; children: Reac
       {children}
       <div className="folio">
         <span>{label}</span>
+        <Emblem className="mark" />
         <span>{n}</span>
       </div>
     </section>
@@ -72,7 +73,7 @@ function Cover({ profile, volume, schedule, dated, personal, coverNote, sample }
       <div>
         <img src={heroTall} alt="" className="coverart" />
         <div>
-          <Wordmark stacked />
+          <Brand className="brand" />
           <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook{sample ? '' : `, ${planLabel(profile)}`}{coverNote ? `, ${coverNote}` : ''}</p>
           <h3 style={{ fontSize: '18pt', color: '#EFA21C', marginTop: '3mm' }}>
             Volume {volume}: weeks {weeks[0]} to {weeks[4]}
@@ -194,7 +195,8 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
   const home = isHome(profile);
   const galley = !home && profile.cateringMode === 'employer_catered';
   const workouts = days.filter((d) => d.session).length;
-  const circuits = days.filter((d) => d.kb != null).length;
+  const circuits = days.filter((d) => d.kb != null && d.kb < CIRCUIT_FROM).length;
+  const floors = days.filter((d) => d.kb != null && d.kb >= CIRCUIT_FROM).length;
   const shiftDays = days.filter((d) => d.type === 'shift').length;
   return (
     <Page n={n} label={`Week ${week} plan`}>
@@ -207,6 +209,7 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
             {home ? '' : `${shiftDays} shift ${shiftDays === 1 ? 'day' : 'days'}, ${7 - shiftDays} leave ${7 - shiftDays === 1 ? 'day' : 'days'}, `}
             {workouts} {workouts === 1 ? 'workout' : 'workouts'}
             {circuits > 0 ? `, ${circuits} kettlebell ${circuits === 1 ? 'session' : 'sessions'}` : ''}
+            {floors > 0 ? `, ${floors} ${floors === 1 ? 'circuit' : 'circuits'}` : ''}
           </p>
         </div>
       </div>
@@ -222,11 +225,11 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
           <tr>
             {days.map((d) => (
               <td key={d.day} style={{ height: '12mm', verticalAlign: 'top', background: d.session ? '#FBE3B4' : '#fff' }}>
-                <strong>{d.session ? SESSION_CODE[d.session] : 'Rest'}</strong>
+                <strong>{d.session ? SESSION_CODE[d.session] : d.travel ? 'Travel' : 'Rest'}</strong>
                 <br />
                 {home ? '' : d.type === 'leave' ? 'Leave' : 'Shift'}
                 {d.express ? ', express' : ''}
-                {d.kb != null ? `${home ? '' : ', '}KB` : ''}
+                {d.kb != null ? `${home ? '' : ', '}${d.kb < CIRCUIT_FROM ? 'KB' : 'circuit'}` : ''}
               </td>
             ))}
           </tr>
@@ -300,8 +303,38 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
   );
 }
 
+/** A no-equipment circuit, printed on its own day. */
+function CircuitTable({ session, at, travel }: { session: KbSession; at: string | null; travel: boolean }) {
+  return (
+    <div>
+      <p style={{ marginBottom: '1.4mm' }}>
+        <strong>{at} {sessionWord(session).toLowerCase()}{travel ? ', before you travel' : ''}.</strong> {session.minutes} minutes, no equipment. Warm up for 5 minutes, then 3 rounds. Rest 30 seconds between exercises and 60 to 90 seconds after each round.
+      </p>
+      <table>
+        <colgroup>
+          <col style={{ width: '13mm' }} />
+          <col />
+          {[1, 2, 3].map((r) => <col key={r} style={{ width: '16.5mm' }} />)}
+        </colgroup>
+        <thead>
+          <tr><th colSpan={2}>Exercise</th>{[1, 2, 3].map((r) => <th key={r}>Round {r}</th>)}</tr>
+        </thead>
+        <tbody>
+          {session.items.map((x) => (
+            <tr key={x.move} style={{ height: '9mm' }}>
+              <td style={{ padding: '0.5mm' }}><FormFigure movement={x.move} className="pw11" /></td>
+              <td><strong>{x.move}</strong><br />{x.reps}</td>
+              {[1, 2, 3].map((r) => <td key={r} className="fill" />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; targets: Targets; day: DayPlan; dated: boolean; n: number }) {
-  const t = dayTimes(profile, { type: day.type, express: day.express, kb: day.kb });
+  const t = dayTimes(profile, { type: day.type, express: day.express, kb: day.kb, travel: day.travel });
   const home = isHome(profile);
   const target = day.type === 'shift' ? targets.work : targets.home;
   const galley = day.type === 'shift' && profile.cateringMode === 'employer_catered';
@@ -330,7 +363,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
       <div className="dayhead">
         <div className="num">{day.day}</div>
         <div className="what">
-          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : home ? (day.kb != null ? 'Kettlebells' : 'Rest day') : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
+          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : day.travel ? 'Travel day' : home ? (day.kb != null ? 'Kettlebells' : 'Rest day') : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
           <p style={{ marginTop: '0.6mm' }}>
             {day.weekday}, week {day.week}{home ? '' : `. ${day.type === 'shift' ? 'Shift' : 'Leave'} day ${day.blockDay}`}
           </p>
@@ -341,9 +374,9 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
         </div>
       </div>
 
-      {day.kb != null && t.kb && (
+      {day.kb != null && day.kb < CIRCUIT_FROM && t.kb && (
         <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
-          <strong>{t.kb} kettlebells</strong>: {kbSession(day.kb).short}. {kbSession(day.kb).minutes} min. <strong>See page {kbPage(kbSession(day.kb).id, day.week <= 5 ? 1 : 2)}.</strong> Bell ______ kg. Rounds ____{' '}
+          <strong>{t.kb} kettlebells{day.travel ? ', before you travel' : ''}</strong>: {kbSession(day.kb).short}. {kbSession(day.kb).minutes} min. <strong>See page {kbPage(kbSession(day.kb).id, day.week <= 5 ? 1 : 2)}.</strong> Bell ______ kg. Rounds ____{' '}
           <span className="tick" style={{ width: '2.4mm', height: '2.4mm', verticalAlign: '-0.3mm' }} />
         </p>
       )}
@@ -392,6 +425,8 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
             </tbody>
           </table>
         </div>
+      ) : day.kb != null && day.kb >= CIRCUIT_FROM ? (
+        <CircuitTable session={kbSession(day.kb)} at={t.kb} travel={day.travel} />
       ) : (
         <div className="box">
           <div>
@@ -733,7 +768,7 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
                 >
                   {d.day}
                   <br />
-                  <strong>{d.session ? SESSION_CODE[d.session] : 'Rest'}</strong>
+                  <strong>{d.session ? SESSION_CODE[d.session] : d.travel ? 'Travel' : 'Rest'}</strong>
                 </div>
               ))}
           </div>
@@ -742,7 +777,10 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
             {planLabel(profile)}.
           </p>
         </div>
-        <p>{HEALTH_NOTE}</p>
+        <div>
+          <Emblem className="backmark" />
+          <p>{HEALTH_NOTE}</p>
+        </div>
       </div>
     </section>
   );

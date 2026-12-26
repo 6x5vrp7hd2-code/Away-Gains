@@ -7,7 +7,7 @@
 /** One stretch of a session. secs 0 = do the reps, then tap done. No moves = rest. */
 export interface KbBlock { secs: number; text: string; moves: { move: string; reps: string }[]; side?: 'left' | 'right'; round?: number; /** Play the whole flow. */ flow?: boolean }
 export interface KbItem { move: string; reps: string; cue: string; /** Easier swap. */ or?: string }
-export type KbGroup = 'Foundation' | 'Circuits' | 'Flows' | 'Timed';
+export type KbGroup = 'Foundation' | 'Circuits' | 'Flows' | 'Timed' | 'No equipment';
 export interface KbSession {
   id: string;
   group: KbGroup;
@@ -30,7 +30,7 @@ export interface KbSession {
 }
 
 const rest = (secs: number, text: string): KbBlock => ({ secs, text, moves: [] });
-const work = (i: KbItem, round: number): KbBlock => ({ secs: 0, text: i.reps, moves: [{ move: i.move, reps: i.reps }, ...(i.or ? [{ move: i.or, reps: 'Easier' }] : [])], round });
+const work = (i: KbItem, round: number): KbBlock => ({ secs: 0, text: /^[\d–]+$/.test(i.reps) ? `${i.reps} reps` : i.reps, moves: [{ move: i.move, reps: i.reps }, ...(i.or ? [{ move: i.or, reps: 'Easier' }] : [])], round });
 
 const PROGRESS = 'Start with 3 rounds. When you can do every set at the top of the rep range with crisp form, add a 4th round or use a heavier bell.';
 const WEAKEST = 'Choose the bell for the hardest movement, usually the press or snatch: one you can press 8 to 10 times. The swings and squats will feel light.';
@@ -42,8 +42,14 @@ const circuit = (items: KbItem[]) => (rounds: number): KbBlock[] =>
     items.flatMap((i, n): KbBlock[] => {
       const last = n === items.length - 1;
       const end = last && r === rounds - 1;
-      const doIt: KbBlock[] = i.move === 'Kettlebell Suitcase Carry'
-        ? (['right', 'left'] as const).map((side) => ({ secs: 30, text: `Carry, ${side} hand`, moves: [{ move: i.move, reps: '30 sec' }], side, round: r + 1 }))
+      // Holds and carries count down; everything else waits for a tap.
+      const held = i.reps.match(/^(\d+) sec( each side)?/);
+      const secs = Number(held?.[1]);
+      const name = i.move === 'Kettlebell Suitcase Carry' ? 'Carry' : i.move;
+      const doIt: KbBlock[] = held
+        ? held[2]
+          ? (['right', 'left'] as const).map((side) => ({ secs, text: `${name}, ${side} ${name === 'Carry' ? 'hand' : 'side'}`, moves: [{ move: i.move, reps: `${secs} sec` }], side, round: r + 1 }))
+          : [{ secs, text: name, moves: [{ move: i.move, reps: i.reps }], round: r + 1 }]
         : [work(i, r + 1)];
       return [...doIt, ...(end ? [] : [last ? rest(75, 'End of the round. Rest 60 to 90 seconds.') : rest(30, 'Rest')])];
     })
@@ -183,8 +189,34 @@ export const KB_SESSIONS: KbSession[] = [
     plan: () => Array.from({ length: 40 }, (_, i): KbBlock[] => [{ secs: 15, text: `${hand(i) === 'right' ? 'Right' : 'Left'} hand`, moves: [{ move: 'Kettlebell Snatch', reps: '15 sec' }, { move: 'Single-Arm Kettlebell Swing', reps: 'Easier' }], side: hand(i) }, rest(15, `Rest. Next: ${hand(i + 1)} hand`)]).flat()
   }
 ];
-export const kbById = (id: string): KbSession => KB_SESSIONS.find((s) => s.id === id) ?? KB_SESSIONS[0];
+
+const FLOOR_1: KbItem[] = [
+  { move: 'Bodyweight Squat', reps: '15', cue: 'Sit between your heels, chest up, stand tall.' },
+  { move: 'Push-Up', reps: '8–12', cue: 'Body in a straight line, chest to the floor. Hands on a bed or desk to make it easier.' },
+  { move: 'Bodyweight Reverse Lunge', reps: '8 each side', cue: 'Step back, knee down gently, push up through the front heel.' },
+  { move: 'Glute Bridge', reps: '15', cue: 'Feet flat, squeeze at the top for a second.' },
+  { move: 'Plank', reps: '30 sec', cue: 'Elbows under your shoulders, glutes tight.' }
+];
+const FLOOR_2: KbItem[] = [
+  { move: 'Bodyweight Split Squat', reps: '10 each side', cue: 'Long stance, back heel up, knee straight down.' },
+  { move: 'Wide Push-Up', reps: '8–12', cue: 'Hands wider than your shoulders. Hands on a bed or desk to make it easier.' },
+  { move: 'Superman Hold', reps: '12', cue: 'Lift your chest and legs together, pause, lower slowly.' },
+  { move: 'Side Plank', reps: '20 sec each side', cue: 'Hips high, body straight from head to feet.' },
+  { move: 'Crunch', reps: '15', cue: 'Curl your ribs to your hips. Do not pull on your neck.' }
+];
+const floor = (id: string, n: number, focus: string, items: KbItem[]): KbSession => ({
+  id, group: 'No equipment', name: `No-equipment circuit ${n}`, focus, minutes: 'About 25', short: `Circuit ${n}: 5 exercises, 3 rounds`, warmup: WARM_2, items, rounds: [3, 3],
+  how: ['Go through exercises 1 to 5, resting 30 seconds between each.', 'Rest 60 to 90 seconds at the end of the round.', 'Do 3 rounds.'], bell: '', plan: circuit(items)
+});
+/** For mornings with no kit, such as travel days. */
+export const CIRCUITS: KbSession[] = [floor('floor1', 1, 'Legs, chest and core', FLOOR_1), floor('floor2', 2, 'Legs, back and waist', FLOOR_2)];
+/** Session numbers from here up are the no-equipment circuits. */
+export const CIRCUIT_FROM = 100;
+/** What to call a morning session. */
+export const sessionWord = (x: KbSession): 'Circuit' | 'Kettlebells' => (x.group === 'No equipment' ? 'Circuit' : 'Kettlebells');
+
+export const kbById = (id: string): KbSession => [...KB_SESSIONS, ...CIRCUITS].find((s) => s.id === id) ?? KB_SESSIONS[0];
 
 /** Weeks 1 and 2 learn the basics, 3 to 5 alternate the circuits (A/B, C/A, B/C), 6 to 10 rotate the flows. */
 const ORDER = ['foundation', 'foundation', 'foundation', 'foundation', 'a', 'b', 'c', 'a', 'b', 'c', 'flow1', 'flow2', 'flow3', 'flow1', 'flow2', 'flow3', 'flow1', 'flow2', 'flow3', 'flow1'];
-export const kbSession = (n: number): KbSession => kbById(ORDER[Math.min(Math.max(0, n), ORDER.length - 1)]);
+export const kbSession = (n: number): KbSession => (n >= CIRCUIT_FROM ? CIRCUITS[(n - CIRCUIT_FROM) % CIRCUITS.length] : kbById(ORDER[Math.min(Math.max(0, n), ORDER.length - 1)]));
