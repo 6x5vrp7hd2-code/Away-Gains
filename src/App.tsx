@@ -2235,7 +2235,7 @@ export default function App() {
       </div>
     ) : (
       <Welcome
-        ready={profile.ready}
+        profile={profile}
         onStart={() => {
           setHome(false);
           setStarted(true);

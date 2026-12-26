@@ -27,6 +27,8 @@ export interface BookletProps {
   dated: boolean;
   /** Print the owner's name and details. Off for the ready-made downloads. */
   personal?: boolean;
+  /** Front-page preview for someone with no plan yet: leaves the rota off the cover. */
+  sample?: boolean;
   /** Extra words for the cover of a ready-made download, such as "no gym needed". */
   coverNote?: string;
 }
@@ -62,7 +64,7 @@ function Page({ n, label, children }: { n: number; label: string; children: Reac
   );
 }
 
-function Cover({ profile, volume, schedule, dated, personal, coverNote }: BookletProps) {
+function Cover({ profile, volume, schedule, dated, personal, coverNote, sample }: BookletProps) {
   const weeks = weeksFor(volume);
   const days = schedule.filter((d) => weeks.includes(d.week));
   return (
@@ -71,7 +73,7 @@ function Cover({ profile, volume, schedule, dated, personal, coverNote }: Bookle
         <img src={heroTall} alt="" className="coverart" />
         <div>
           <Wordmark stacked />
-          <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook, {planLabel(profile)}{coverNote ? `, ${coverNote}` : ''}</p>
+          <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook{sample ? '' : `, ${planLabel(profile)}`}{coverNote ? `, ${coverNote}` : ''}</p>
           <h3 style={{ fontSize: '18pt', color: '#EFA21C', marginTop: '3mm' }}>
             Volume {volume}: weeks {weeks[0]} to {weeks[4]}
           </h3>
