@@ -1,6 +1,6 @@
-/** Draws the mannequin and its kit with WebGL, as one smooth body lit by a spotlight. */
+/** Draws the trainer and the kit with WebGL: skin, hair, face, vest, shorts and trainers, lit by a spotlight. */
 import { add, cross, mix, mul, norm, sub } from './rig';
-import type { Cone, V3 } from './rig';
+import type { Body, Cone, V3 } from './rig';
 import type { Gear } from './gear';
 
 const VERT = 'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}';
@@ -11,23 +11,49 @@ uniform vec4 RA[18];uniform vec4 RB[18];uniform int nR;
 uniform vec4 DA[8];uniform vec4 DB[8];uniform int nD;
 uniform vec4 XC[6];uniform vec4 XH[6];uniform vec2 XR[6];uniform int nX;
 uniform vec4 KG[2];uniform vec3 KD[2];uniform vec3 KN[2];
+uniform vec3 HP,HU,HF;uniform vec3 PP,PU,PF;uniform vec3 SU[2];uniform vec4 HG[2];uniform vec3 HX[2],HN[2];
 uniform vec4 GB;uniform vec3 eye,cr,cu,cf;uniform vec2 zoom;uniform vec2 spot;uniform float px;
 float rod(vec3 p,vec4 a,vec4 b){vec3 q=p-a.xyz,d=b.xyz-a.xyz;float l=max(length(d),1e-4);float k=clamp((a.w-b.w)/l,-.9,.9);float y=dot(q,d)/l;float x=sqrt(max(dot(q,q)-y*y,0.));float t=clamp((y-x*k/sqrt(1.-k*k))/l,0.,1.);return length(q-d*t)-mix(a.w,b.w,t);}
 float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
 float limb(vec3 p,int o,float d,float k1){
   vec4 a[6];vec4 b[6];
   return d;}
+/* Four fingers and a thumb: wrapped round whatever is held, or open and straight. */
+float hand(vec3 p,vec4 g,vec3 x,vec3 n){
+  vec3 q=p-g.xyz;vec3 d=cross(n,x);vec3 h=vec3(dot(q,x),dot(q,d),dot(q,n));float e=1e3;
+  for(int i=0;i<4;i++){float o=(float(i)-1.5)*.0205;float a=abs(float(i)-1.2);
+    if(g.w>.5){e=min(e,rod(h,vec4(o,-.016,.024,.0125),vec4(o,.022,.018,.0118)));e=min(e,rod(h,vec4(o,.022,.018,.0118),vec4(o,.018,-.018,.0105)));}
+    else{vec3 k=vec3(o*1.02,.022,0.);vec3 m=vec3(o*1.12,.062-a*.004,-.006);e=min(e,rod(h,vec4(k,.0115),vec4(m,.0102)));e=min(e,rod(h,vec4(m,.0102),vec4(o*1.16,.094-a*.009,-.02,.0084)));}}
+  float palm=rod(h,vec4(-.016,-.018,.006,.022),vec4(.016,-.016,.006,.022));palm=sm(palm,rod(h,vec4(-.02,.004,.006,.0165),vec4(.02,.004,.006,.0165)),.02);
+  palm=sm(palm,rod(h,vec4(0.,-.075,.002,.0265),vec4(0.,-.02,.006,.023)),.03);
+  e=sm(e,palm,.012);
+  return sm(e,g.w>.5?rod(h,vec4(.03,-.022,-.004,.0135),vec4(.012,.014,-.026,.0105)):rod(h,vec4(.026,-.02,-.004,.0135),vec4(.052,.022,-.016,.0095)),.012);}
+vec3 inHead(vec3 p){vec3 q=p-HP;return vec3(dot(q,HF),dot(q,HU),dot(q,cross(HF,HU)));}
+float hairline(vec3 h){return clamp(.012+h.x*.62,-.07,.052)-abs(h.z)*.12;}
+/* Nose, ears, brow, chin and hair, in the head's own directions. */
+float head(vec3 p,float d){
+  vec3 h=inHead(p);h.z=abs(h.z);
+  d=sm(d,rod(h,vec4(.083,.004,0.,.007),vec4(.101,-.03,0.,.0125)),.016);
+  d=sm(d,rod(h,vec4(.074,.022,.006,.012),vec4(.062,.022,.04,.012)),.018);
+  d=sm(d,rod(h,vec4(.062,-.088,0.,.026),vec4(.03,-.074,.034,.022)),.03);
+  vec3 e=(h-vec3(-.004,-.012,.088))/vec3(.018,.031,.013);d=min(d,(length(e)-1.)*.0115);
+  d+=.0045*exp(-dot(h-vec3(.082,.003,.032),h-vec3(.082,.003,.032))*5500.);
+  float cap=rod(h,vec4(-.01,.031,0.,.0965),vec4(-.01,-.05,0.,.066));
+  float cut=hairline(h)-h.y;return min(d,max(cap,cut));}
+/* Loose training shorts: a sleeve over each thigh, cut square at the hem. */
+float shorts(vec3 p,int o){vec4 a=o<1?A[28]:A[34],b=o<1?B[28]:B[34];vec3 d=b.xyz-a.xyz;vec3 e=a.xyz+d*.56;float r=rod(p,vec4(a.xyz,.101),vec4(e,.088));float y=dot(p-e,normalize(d));return max(r,y);}
 float body(vec3 p){
   float d=1e3,t=length(p-S[0].xyz)-S[0].w;
-  if(t>.3)d=t;else{for(int i=0;i<16;i++){float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));d=i==0?r:sm(d,r,i<13?.05:.075);}}
+  if(t>.3)d=t;else{for(int i=0;i<16;i++){float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));d=i==0?r:sm(d,r,i<13?.042:i<14?.06:.05);}
+    if(length(p-HP)<.2)d=head(p,d);}
   float q=length(p-S[1].xyz)-S[1].w;
-  if(q>.12)d=min(d,q);else{float m=rod(p,A[16],vec4(B[16].xyz,mod(B[16].w,2.)));float e=m;for(int i=17;i<22;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.03);d=min(sm(d,m,.06),e);}
+  if(q>.12)d=min(d,q);else{float m=rod(p,A[16],vec4(B[16].xyz,mod(B[16].w,2.)));float e=m;for(int i=17;i<21;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.045);if(length(p-HG[0].xyz)<.17)e=sm(e,hand(p,HG[0],HX[0],HN[0]),.022);d=min(sm(d,m,.06),e);}
   q=length(p-S[2].xyz)-S[2].w;
-  if(q>.12)d=min(d,q);else{float m=rod(p,A[22],vec4(B[22].xyz,mod(B[22].w,2.)));float e=m;for(int i=23;i<28;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.03);d=min(sm(d,m,.06),e);}
+  if(q>.12)d=min(d,q);else{float m=rod(p,A[22],vec4(B[22].xyz,mod(B[22].w,2.)));float e=m;for(int i=23;i<27;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.045);if(length(p-HG[1].xyz)<.17)e=sm(e,hand(p,HG[1],HX[1],HN[1]),.022);d=min(sm(d,m,.06),e);}
   q=length(p-S[3].xyz)-S[3].w;
-  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=28;i<34;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.035);float n=length(p-A[28].xyz)-A[28].w;d=min(sm(d,max(n,e),.07),e);}
+  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=28;i<34;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.05);float n=length(p-A[28].xyz)-A[28].w;d=min(sm(d,max(n,e),.07),e);d=min(d,shorts(p,0));}
   q=length(p-S[4].xyz)-S[4].w;
-  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=34;i<40;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.035);float n=length(p-A[34].xyz)-A[34].w;d=min(sm(d,max(n,e),.07),e);}
+  if(q>.12)d=min(d,q);else{float e=1e3;for(int i=34;i<40;i++)e=sm(e,rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.))),.05);float n=length(p-A[34].xyz)-A[34].w;d=min(sm(d,max(n,e),.07),e);d=min(d,shorts(p,1));}
   return d;}
 float disc(vec3 p,vec4 a,vec4 b){vec3 q=p-a.xyz,d=b.xyz-a.xyz;float l=length(d);d/=l;float y=dot(q,d);float x=length(q-d*y)-a.w+.012;y=abs(y-l*.5)-l*.5+.012;return min(max(x,y),0.)+length(max(vec2(x,y),0.))-.012;}
 vec2 gear(vec3 p){
@@ -58,14 +84,44 @@ void main(){
   vec3 bg=col;
   float cover=hit?1.:clamp(1.-near/px,0.,1.)*0.;
   if(hit){vec3 p=eye+rd*t;vec3 n=nrm(p);float db=body(p);vec2 g=gear(p);vec3 base;float gloss=.25;
-    if(db<g.x){float w=0.,h=0.;for(int i=0;i<40;i++){float ht=step(2.,B[i].w);float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));float k=exp(-max(r,0.)*150.);w+=k;h+=k*ht;}
-      h=smoothstep(.22,.62,h/max(w,1e-4));base=mix(vec3(.43,.42,.41),vec3(1.,.6,.06),h);}
+    float skin=0.;
+    if(db<g.x){
+      float w=0.,h=0.,vest=0.,foot=0.,hd=0.,armw=0.;int side=0;float best=1e3;
+      for(int i=0;i<40;i++){float ht=step(2.,B[i].w);float r=rod(p,A[i],vec4(B[i].xyz,mod(B[i].w,2.)));float k=exp(-max(r,0.)*150.);w+=k;h+=k*ht;
+        if(i<12)vest+=k;if(i==33||i==39)foot+=k;if(i==14||i==15)hd+=k;if(i>15&&i<28)armw+=k;}
+      w=max(w,1e-4);h=smoothstep(.22,.62,h/w);vest=smoothstep(.44,.56,vest/w);foot=smoothstep(.5,.62,foot/w);
+      vec3 tone=vec3(.60,.375,.262);base=tone;skin=1.;gloss=.2;
+      vec3 hl=inHead(p);
+      if(length(hl)<.17&&hd/w>.35){
+        float z=abs(hl.z);float stub=smoothstep(-.03,-.06,hl.y)*smoothstep(-.02,.03,hl.x);base=mix(base,vec3(.36,.24,.185),stub*.3);
+        if(hl.x>.03){float lip=smoothstep(.0085,.004,abs(hl.y+.057+z*.08))*smoothstep(.024,.017,z);base=mix(base,vec3(.50,.25,.20),lip*.75);base=mix(base,vec3(.2,.09,.08),smoothstep(.0022,.0008,abs(hl.y+.0565))*smoothstep(.022,.017,z));
+          vec2 ey=vec2((z-.032)/.0125,(hl.y-.002)/.0062);float eye=smoothstep(1.15,.8,length(ey));base=mix(base,vec3(.78,.76,.73),eye);
+          base=mix(base,vec3(.05,.035,.03),smoothstep(1.2,.85,length(vec2((z-.031)/.0058,(hl.y-.002)/.0062))));
+          float brow=smoothstep(.0052,.003,abs(hl.y-.0195-(z-.03)*-.06))*smoothstep(.051,.046,z)*smoothstep(.013,.018,z);base=mix(base,vec3(.08,.055,.045),brow);}
+        float hr=smoothstep(-.003,.004,hl.y-hairline(hl))*smoothstep(.0,.006,length(hl-vec3(-.012,.0,0.))-.085);
+        if(hl.y>hairline(hl)&&rod(vec3(hl.x,hl.y,z),vec4(-.01,.031,0.,.0965),vec4(-.01,-.05,0.,.066))<.004){base=vec3(.06,.042,.034);skin=0.;gloss=.12;}
+      }
+      vec3 q=p-PP;float up=dot(q,PU);
+      base=mix(base,vec3(.50,.50,.505),vest);skin*=1.-vest;
+      float sh=min(shorts(p,0),shorts(p,1));
+      float side1=step(dot(q,cross(PF,PU)),0.);vec3 hp=side1<.5?A[28].xyz:A[34].xyz,kn=side1<.5?B[28].xyz:B[34].xyz;float along=dot(p-hp,kn-hp)/dot(kn-hp,kn-hp);
+      bool hips=length(p-hp)<.215&&along<.56&&up<.062&&length(p-HG[0].xyz)>.1&&length(p-HG[1].xyz)>.1&&armw/w<.3;
+      if(!hips&&along<.56&&length(p-hp)<.215&&up>=.062&&armw/w<.3&&vest<.5){base=vec3(.50,.50,.505);skin=0.;}
+      if(sh<.003||hips||(vest>.5&&up<.062)){base=vec3(.105,.105,.115);skin=0.;gloss=.1;
+        float hem=min(abs(dot(p-mix(A[28].xyz,B[28].xyz,.56),normalize(B[28].xyz-A[28].xyz))),abs(dot(p-mix(A[34].xyz,B[34].xyz,.56),normalize(B[34].xyz-A[34].xyz))));
+        if(sh<.003&&hem<.011)base=vec3(.92,.52,.05);
+        if(up>.045&&vest>.5)base=vec3(.17,.17,.18);}
+      if(foot>.01){float l=length(p-A[33].xyz)<length(p-A[39].xyz)?0.:1.;vec3 a=l<.5?A[33].xyz:A[39].xyz;vec3 su=l<.5?SU[0]:SU[1];float y=dot(p-a,su);
+        vec3 shoe=y<-.012?vec3(.82,.81,.79):vec3(.12,.12,.13);if(y>-.012&&y<-.003)shoe=vec3(.92,.52,.05);base=mix(base,shoe,foot);skin*=1.-foot;}
+      base=mix(base,mix(vec3(1.,.55,.04),base*vec3(1.9,1.1,.3),.25),h*.88);
+      skin*=1.-h*.6;}
     else{base=g.y<.5?vec3(.1,.1,.105):g.y<1.5?vec3(.62,.62,.64):g.y<2.5?vec3(.94,.55,.05):vec3(.17,.165,.16);gloss=g.y<1.5?.5:.2;}
     float w0=clamp((dot(n,key)+.35)/1.35,0.,1.);float df=w0*w0;
     float sky=.5+.5*n.y;float ao=(clamp(all(p+n*.05)/.05,0.,1.)*.5+clamp(all(p+n*.16)/.16,0.,1.)*.5)*.75+.25;
     float rim=pow(1.-max(dot(n,-rd),0.),3.);vec3 hv=normalize(key-rd);
     float fill=max(dot(n,normalize(vec3(-.5,.15,.8))),0.);
-    col=base*(df*1.05*(.45+.55*ao)+(sky*.3+.1+fill*.3)*ao)+gloss*pow(max(dot(n,hv),0.),36.)*ao+rim*vec3(.17,.14,.1)*sky*ao;}
+    vec3 warm=mix(vec3(1.),vec3(1.12,.93,.86),skin*(1.-w0));
+    col=base*warm*(df*1.12*(.45+.55*ao)+(sky*.32+.12+fill*.34)*ao)+gloss*pow(max(dot(n,hv),0.),36.)*ao+rim*vec3(.17,.14,.1)*sky*ao;}
   gl_FragColor=vec4(pow(clamp(col,0.,1.),vec3(.92)),1.);
 }`.replace(/float limb[\s\S]*?return d;}\n/, '');
 
@@ -127,7 +183,7 @@ export class Stage {
     return this.at[name];
   }
 
-  draw(body: Cone[], gear: Gear, cam: Camera): void {
+  draw(body: Cone[], gear: Gear, cam: Camera, o: Body): void {
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const v4 = (name: string, rows: number[][]) => gl.uniform4fv(this.u(`${name}[0]`), new Float32Array(rows.flat()));
@@ -142,6 +198,51 @@ export class Stage {
       const r = Math.max(...list.map((q) => Math.max(Math.hypot(...sub(q.a, c)), Math.hypot(...sub(q.b, c))) + q.r));
       return [...c, r];
     };
+    const v3 = (name: string, v: number[]) => gl.uniform3fv(this.u(name), new Float32Array(v));
+    v3('HP', o.head);
+    v3('HU', o.hUp);
+    v3('HF', o.hFwd);
+    v3('PP', o.pelvis);
+    v3('PU', o.pUp);
+    v3('PF', o.pFwd);
+    v3('SU[0]', o.soleUp.flat());
+    // Each hand closes round the bar, handle or bell it is on; with nothing there it stays open.
+    const hands = o.grip.map((g, i) => {
+      const along = norm(sub(g, o.wr[i]));
+      let axis: V3 | null = null;
+      let best = 0.05;
+      gear.rods.forEach((r) => {
+        const d = sub(r.b, r.a);
+        const l = Math.hypot(...d) || 1e-4;
+        const k = Math.min(1, Math.max(0, ((g[0] - r.a[0]) * d[0] + (g[1] - r.a[1]) * d[1] + (g[2] - r.a[2]) * d[2]) / (l * l)));
+        const far = Math.hypot(...sub(g, add(r.a, mul(d, k))));
+        if (far < best && l > 0.05) {
+          best = far;
+          axis = norm(d);
+        }
+      });
+      gear.bells.forEach((b) => {
+        if (Math.hypot(...sub(g, b.g)) < 0.09) axis = b.n;
+      });
+      const floor = !axis && g[1] < 0.09 && o.wr[i][1] - g[1] > 0.04;
+      const dir: V3 = floor ? norm([o.up[0], 0, o.up[2]]) : along;
+      let x: V3 = axis ?? (floor ? cross(dir, [0, 1, 0]) : sub(o.el[i], o.sh[i]));
+      x = sub(x, mul(dir, x[0] * dir[0] + x[1] * dir[1] + x[2] * dir[2]));
+      if (Math.hypot(...x) < 0.12) x = cross(dir, o.up);
+      if (Math.hypot(...x) < 0.05) x = cross(dir, o.fwd);
+      x = norm(x);
+      let n: V3 = cross(x, dir);
+      // Palms face in towards the body, or down to the floor.
+      const inward: V3 = floor ? [0, -1, 0] : sub(o.waist, g);
+      if (n[0] * inward[0] + n[1] * inward[1] + n[2] * inward[2] > 0) {
+        n = mul(n, -1);
+        x = mul(x, -1);
+      }
+      return { at: [...(floor ? add(g, [0, -0.008, 0]) : g), axis ? 1 : 0], x, n };
+    });
+    v4('HG', hands.map((h) => h.at));
+    v3('HX[0]', hands.flatMap((h) => h.x));
+    v3('HN[0]', hands.flatMap((h) => h.n));
     v4('S', [[0, 16], [16, 22], [22, 28], [28, 34], [34, 40]].map(([a, b]) => ball(body.slice(a, b))));
     const rods = gear.rods.slice(0, 18);
     const discs = gear.discs.slice(0, 8);

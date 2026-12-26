@@ -17,7 +17,7 @@ export function MoveDemo({ name, left = false, className, hint = false }: { name
 const live: HTMLCanvasElement[] = [];
 
 /** Loops a film in 3D for as long as it is on screen. Drag sideways to see it from another angle. */
-export function Player({ film, label, className, hint = false }: { film: Film; label: string; className?: string; hint?: boolean }) {
+export function Player({ film, label, className, hint = false, face }: { film: Film; label: string; className?: string; hint?: boolean; /** A still figure, turned this many degrees. */ face?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const turn = useRef<{ yaw: number; from: number | null }>({ yaw: 0, from: null });
   const [caption, setCaption] = useState('');
@@ -26,6 +26,10 @@ export function Player({ film, label, className, hint = false }: { film: Film; l
   const [part, setPart] = useState(0);
   const clock = useRef<{ at: number; last: number }>({ at: 0, last: 0 });
   const many = film.parts.length > 1;
+  const fixed = face !== undefined;
+  useEffect(() => {
+    if (turn.current) turn.current.yaw = face ?? 0;
+  }, [face]);
 
   useEffect(() => {
     const el = canvas.current;
@@ -47,6 +51,7 @@ export function Player({ film, label, className, hint = false }: { film: Film; l
     let raf = 0;
     let shown = '';
     let at = 0;
+    let drawn = '';
     const size = () => {
       const w = Math.max(160, Math.round(el.clientWidth * scale));
       if (el.width !== w) {
@@ -72,10 +77,14 @@ export function Player({ film, label, className, hint = false }: { film: Film; l
         slow = 0;
       }
       size();
+      // A still figure is only redrawn when it is turned.
+      const look = `${t.yaw}|${el.width}`;
+      if (fixed && look === drawn) return;
+      drawn = look;
       const m = moment(film, c.at);
       const { move } = film.parts[m.part];
       const s = sceneAt(move, m.a, m.b, m.k);
-      stage.draw(s.cones, s.gear, frameCamera(points[m.part], angle(m.part) + t.yaw, film.steady && many ? 8 : move.pitch ?? 8, 1.25));
+      stage.draw(s.cones, s.gear, frameCamera(points[m.part], angle(m.part) + t.yaw, film.steady && many ? 8 : move.pitch ?? 8, 1.25), s.body);
       if (m.part !== at) {
         at = m.part;
         setPart(at);
@@ -129,13 +138,13 @@ export function Player({ film, label, className, hint = false }: { film: Film; l
           </p>
         </div>
       )}
-      {flat ? (
+      {flat && fixed ? null : flat ? (
         <img src={still} alt={`How to do ${label}`} className="aspect-[5/4] w-full object-cover" />
       ) : (
         <canvas
           ref={canvas}
           role="img"
-          aria-label={`Animation: how to do ${label}`}
+          aria-label={fixed ? label : `Animation: how to do ${label}`}
           data-paused={paused ? '1' : undefined}
           className="block aspect-[5/4] w-full cursor-grab bg-carbon"
           style={{ touchAction: 'pan-y' }}
@@ -157,7 +166,7 @@ export function Player({ film, label, className, hint = false }: { film: Film; l
           }}
         />
       )}
-      {!flat && (
+      {!flat && !fixed && (
         <p aria-hidden="true" className="flex min-h-[52px] items-center justify-center px-2 pt-2 text-center font-semibold leading-tight text-amber">
           {caption}
         </p>

@@ -21,7 +21,7 @@ import {
   movementsFor, nextBlockPhotos, parseBackup, planLabel, portionText, sanitiseProfile, saveData, shoppingList, todayIso
 } from './lib/engine';
 import type {
-  AppData, DayPlan, GalleyLogs, LogKey, Macros, Movement, Photos, PlanType, PlanStep, ScaledMeal, SessionLog, SetEntry, Targets, UserProfile,
+  AppData, DayPlan, GalleyLogs, LogKey, Macros, Movement, Photos, PlanType, PlanStep, ScaledMeal, SessionLog, SetEntry, Targets, Track, UserProfile,
   WorkoutLogs
 } from './lib/engine';
 
@@ -2145,6 +2145,7 @@ export default function App() {
   const [workouts, setWorkouts] = useState<WorkoutLogs>(initial.workouts);
   const [galley, setGalley] = useState<GalleyLogs>(initial.galley);
   const [photos, setPhotos] = useState<Photos>(initial.photos);
+  const [track, setTrack] = useState<Track>(initial.track);
   const [saveFailed, setSaveFailed] = useState(false);
 
   const [started, setStarted] = useState(false);
@@ -2170,6 +2171,10 @@ export default function App() {
   useEffect(() => {
     if (!saveData('photos', photos)) setSaveFailed(true);
   }, [photos]);
+
+  useEffect(() => {
+    if (!saveData('track', track)) setSaveFailed(true);
+  }, [track]);
 
   // Move on to the next day if the app is left open or brought back from the background.
   useEffect(() => {
@@ -2217,6 +2222,7 @@ export default function App() {
     setWorkouts(d.workouts);
     setGalley(d.galley);
     setPhotos(d.photos);
+    setTrack(d.track);
     setPickedDay(null);
     setHome(false);
   };
@@ -2348,7 +2354,7 @@ export default function App() {
               }}
             />
           )}
-          {tab === 'settings' && <SettingsTab profile={profile} patch={patch} data={{ profile, workouts, galley, photos }} restore={restore} setPhotos={setPhotos} onBooklet={() => show('booklet')} />}
+          {tab === 'settings' && <SettingsTab profile={profile} patch={patch} data={{ profile, workouts, galley, photos, track }} restore={restore} setPhotos={setPhotos} onBooklet={() => show('booklet')} />}
           {tab === 'booklet' && <BookletTab book={book} setVolume={setVolume} setDated={setDated} onBack={() => show('plan')} />}
         </main>
       </div>

@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import backPhoto from '../assets/back.jpg';
+import brand from '../assets/brand.jpg';
 import chickenPhoto from '../assets/chicken.jpg';
 import handPhoto from '../assets/hand.jpg';
 import heroTall from '../assets/hero-tall.jpg';
 import heroWide from '../assets/hero-wide.jpg';
 import workerPhoto from '../assets/worker.jpg';
 import { BookletPage } from './Booklet';
-import { LogoMark, Wordmark } from './Logo';
+import { Wordmark } from './Logo';
 import { HEALTH_NOTE } from '../data/menus';
 import { buildSchedule, calcTargets } from '../lib/engine';
 import type { UserProfile } from '../lib/engine';
@@ -26,22 +27,18 @@ export function Welcome({ onStart, importer, profile }: { onStart: () => void; i
 
   return (
     <div className="bg-carbon text-white">
-      <section className="relative isolate flex min-h-[100svh] flex-col overflow-hidden">
+      <section className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-carbon">
         <picture>
           <source media="(min-width: 768px)" srcSet={heroWide} />
-          <img src={heroTall} alt="A black dumbbell with Away Gains moulded into the end in amber" className="absolute -left-[14%] bottom-14 -z-10 w-[128%] max-w-none md:inset-0 md:h-full md:w-full md:object-cover" />
+          <img src={heroTall} alt="A black dumbbell with Away Gains moulded into the end in amber" className="absolute -left-[14%] bottom-[min(3.5rem,calc(100svh-790px))] -z-10 w-[128%] max-w-none md:inset-0 md:h-full md:w-full md:object-cover" />
         </picture>
         <div className="absolute inset-x-0 bottom-0 -z-10 h-56 bg-gradient-to-t from-carbon via-carbon/80 to-transparent md:hidden" />
-        <header className="mx-auto flex w-full max-w-6xl items-center gap-3 px-5 py-6 sm:px-8">
-          <LogoMark className="h-9" />
-          <Wordmark className="h-[15px]" />
-        </header>
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pb-7 pt-5 sm:px-8 md:justify-center md:pb-24 md:pt-0">
-          <h1 className="display text-[clamp(2.5rem,13.4vw,3.9rem)] sm:text-7xl md:text-[2.9rem] lg:text-[3.7rem] xl:text-[4.2rem]">
-            No excuses.
-          </h1>
-          <p className="mt-5 max-w-sm text-lg text-white/80 lg:text-xl">The 70-day training and meal plan, matched to your body, your goal and your equipment.</p>
-          <div className="mt-auto md:mt-9">{start}</div>
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center px-5 pb-7 pt-[max(20px,env(safe-area-inset-top))] text-center sm:px-8 md:items-start md:justify-center md:pb-16 md:text-left">
+          <img src={brand} width={847} height={376} alt="Away Gains. Train, fuel, perform." className="w-full max-w-[400px] mix-blend-lighten md:-ml-1 md:max-w-[400px] lg:max-w-[430px]" />
+          <h1 className="display mt-4 text-[clamp(2.2rem,11vw,3.3rem)] md:mt-8 md:text-5xl lg:text-6xl">No excuses.</h1>
+          <p className="mt-3 max-w-sm text-[clamp(1.05rem,4.9vw,1.25rem)] font-semibold text-amber md:whitespace-nowrap lg:text-2xl">Give it 70 days. See what you’re made of.</p>
+          <p className="mt-3 max-w-sm text-white/80">A training and meal plan matched to your body, your goal and your equipment.</p>
+          <div className="mt-auto w-full md:mt-9">{start}</div>
         </div>
       </section>
 

@@ -307,7 +307,7 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
   const galley = day.type === 'shift' && profile.cateringMode === 'employer_catered';
   const menu = menuForDay(profile, targets, day);
   const moves = day.session
-    ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round)
+    ? movementsFor(day.session, day.gym === 'work' ? profile.workEquipment : profile.homeEquipment, profile.jointFriendly, day.round, profile.swaps)
     : [];
   const meals = galley
     ? GALLEY_PLATE.map((g) => ({

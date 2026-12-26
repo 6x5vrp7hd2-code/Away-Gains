@@ -1,5 +1,5 @@
 /**
- * Every exercise in the app as a short loop of key poses for the 3D mannequin in rig.ts.
+ * Every exercise in the app as a short loop of key poses for the 3D figure in rig.ts.
  * The kettlebell swing and get-up were checked against published coaching guides. The other movements follow
  * standard technique and have not been checked by a qualified trainer yet.
  * Each pose carries the short instruction shown under the picture.
@@ -983,6 +983,13 @@ export function filmFor(name: string, left = false): Film | null {
   const move = left ? mirrored(own) : own;
   const n = move.poses.length;
   return film(move.poses.map((_, i) => ({ a: move.poses[i], b: move.poses[(i + 1) % n], part: 0 })), [{ move, title: name, reps: '' }], true);
+}
+
+/** The figure standing still with the given muscles lit. */
+export function muscleFilm(m: Muscle[]): Film {
+  const pose: Shot = { p: [0, 0, 0], h: S(0.03, -0.57, 0.2), f: ft(0, 0.13, 12) };
+  const move: Move = { m, poses: [pose], cam: 90, pitch: 3 };
+  return film([{ a: pose, b: pose, part: 0 }], [{ move, title: '', reps: '' }], true);
 }
 
 /** Several movements one after another, each shown twice, with a cut between them. */

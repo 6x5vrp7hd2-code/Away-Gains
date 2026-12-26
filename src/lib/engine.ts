@@ -1,4 +1,5 @@
 import { GALLEY_FOOD_DATABASE, WORKOUT_TEMPLATES } from '../data/equipmentMap';
+import { canDo, exercise, isTimed } from './library';
 import type { BodyPartExercise, EquipmentItem, SessionId, WorkoutTemplate } from '../data/equipmentMap';
 import { kbSession } from '../data/kettlebells';
 import { FOODS, dishesFor } from '../data/menus';
@@ -49,6 +50,8 @@ export interface UserProfile {
   menu: MenuChoice;
   /** False until the first-run questions are answered. */
   ready: boolean;
+  /** Exercises changed for good, in the app and the logbook. */
+  swaps: Record<string, string>;
 }
 
 export const EQUIPMENT_OPTIONS: { id: EquipmentItem; label: string }[] = [
@@ -149,6 +152,7 @@ export const makeDefaultProfile = (): UserProfile => ({
   shiftStart: '07:00',
   shiftHours: 10,
   menu: 'mixed',
+  swaps: {},
   ready: false
 });
 
@@ -259,7 +263,9 @@ export const SESSION_SHORT: Record<SessionId, string> = {
 const SESSION_ORDER: SessionId[] = ['chest_biceps', 'legs', 'shoulders_triceps', 'back', 'core'];
 /** Log key for the kettlebell circuit. */
 export const KB_LOG = 'kb_am' as const;
-export type LogKey = SessionId | typeof KB_LOG;
+/** The person's own routines are logged under `own_` and the routine's id. */
+export type OwnKey = `own_${string}`;
+export type LogKey = SessionId | typeof KB_LOG | OwnKey;
 
 export interface DayPlan {
   /** 1 to 70. */
@@ -374,7 +380,7 @@ export const templateFor = (id: SessionId): WorkoutTemplate => {
 };
 
 /** One entry per movement. Paired slots such as "Press + Curls" become two, so each gets its own log. */
-export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFriendly: boolean, round = 0): Movement[] {
+export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFriendly: boolean, round = 0, swaps: Record<string, string> = {}): Movement[] {
   const t = templateFor(id);
   const chosen: BodyPartExercise[] = [t.main(round)];
   const names = new Set([t.main(round).pickExercise(equipment, jointFriendly)]);
@@ -390,8 +396,16 @@ export function movementsFor(id: SessionId, equipment: EquipmentItem[], jointFri
     }
   });
   return chosen.flatMap((ex) => {
-    const picked = ex.pickExercise(equipment, jointFriendly);
-    if (!picked) return [];
+    const own = ex.pickExercise(equipment, jointFriendly);
+    if (!own) return [];
+    // A swap only counts while the kit for it is there and the workout does not already have it.
+    const to = exercise(swaps[own.replace(/\s*\([^)]+\)/, '').trim()] ?? '');
+    if (to && canDo(to, equipment) && !names.has(to.name)) {
+      names.add(to.name);
+      const setsReps = isTimed(to.setsReps) === isTimed(ex.setsReps) ? ex.setsReps : to.setsReps;
+      return [{ name: to.name, detail: '', muscleGroup: to.groups[0], setsReps, sets: parseInt(setsReps, 10) || 3, rest: ex.rest, cue: to.cue }];
+    }
+    const picked = own;
     const bracket = picked.match(/\(([^)]+)\)/);
     return [
       {
@@ -914,6 +928,12 @@ export interface SetEntry {
 }
 export interface SessionLog {
   done: boolean;
+  /** Name of the person's own routine. */
+  name?: string;
+  mins?: number;
+  /** Exercises changed for this day only, and sets added to an exercise. */
+  swaps?: Record<string, string>;
+  extra?: Record<string, number>;
   /** Keyed by movement name. Always four sets. */
   sets: Record<string, SetEntry[]>;
 }
@@ -927,7 +947,57 @@ export interface AppData {
   workouts: WorkoutLogs;
   galley: GalleyLogs;
   photos: Photos;
+  track: Track;
 }
+
+export interface BodyEntry {
+  iso: string;
+  weight?: number;
+  waist?: number;
+  chest?: number;
+  hips?: number;
+  arm?: number;
+  thigh?: number;
+}
+export const MEASURES = ['weight', 'waist', 'chest', 'hips', 'arm', 'thigh'] as const;
+export type Measure = (typeof MEASURES)[number];
+export interface RoutineMove {
+  name: string;
+  sets: number;
+  reps: number;
+  /** Seconds. */
+  rest: number;
+}
+export interface Routine {
+  id: string;
+  name: string;
+  moves: RoutineMove[];
+}
+export interface FoodEntry extends Macros {
+  name: string;
+}
+/** Everything the person records apart from workouts and photos. */
+export interface Track {
+  body: BodyEntry[];
+  /** Own targets, by exercise. */
+  goals: Record<string, number>;
+  routines: Routine[];
+  /** One note per exercise. */
+  notes: Record<string, string>;
+  /** Food added on top of the plan, by date. */
+  food: Record<string, FoodEntry[]>;
+  /** Plan meals eaten, by date. */
+  eaten: Record<string, string[]>;
+}
+export const noTrack = (): Track => ({ body: [], goals: {}, routines: [], notes: {}, food: {}, eaten: {} });
+
+/** An own routine as the workout screen needs it. */
+export const routineMoves = (r: Routine): Movement[] =>
+  r.moves.map((m) => {
+    const x = exercise(m.name);
+    const timed = x ? isTimed(x.setsReps) : false;
+    return { name: m.name, detail: '', muscleGroup: x?.groups[0] ?? '', setsReps: `${m.sets} × ${m.reps}${timed ? ' sec' : ''}`, sets: m.sets, rest: `${m.rest} sec`, cue: x?.cue ?? '' };
+  });
 
 /** A progress photo, already shrunk to a JPEG data URL. */
 export interface ProgressPhoto {
@@ -1013,9 +1083,54 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     leaveTraining: flag(raw.leaveTraining, d.leaveTraining),
     shiftStart: time(raw.shiftStart, d.shiftStart),
     shiftHours: num(raw.shiftHours, LIMITS.shiftHours, d.shiftHours),
+    swaps: words(raw.swaps, 60),
     menu: oneOf(raw.menu, ['mixed', 'no_fish', 'no_red'] as const, d.menu),
     ready: flag(raw.ready, false)
   };
+}
+
+/** Text by text, for swaps and notes. */
+function words(raw: unknown, most: number): Record<string, string> {
+  if (!isDict(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).flatMap(([k, v]) => (typeof v === 'string' && v.trim() ? [[k.slice(0, 120), v.slice(0, most)]] : [])));
+}
+
+export function sanitiseTrack(raw: unknown): Track {
+  const t = noTrack();
+  if (!isDict(raw)) return t;
+  const n = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+  if (Array.isArray(raw.body)) {
+    raw.body.forEach((b: unknown) => {
+      if (!isDict(b) || !isIsoDate(b.iso)) return;
+      const e: BodyEntry = { iso: b.iso };
+      MEASURES.forEach((k) => {
+        const v = k === 'weight' ? n(b[k], ...LIMITS.weightKg) : n(b[k], 10, 250);
+        if (v !== null) e[k] = v;
+      });
+      if (Object.keys(e).length > 1) t.body.push(e);
+    });
+    t.body.sort((a, b) => a.iso.localeCompare(b.iso));
+  }
+  if (isDict(raw.goals)) Object.entries(raw.goals).forEach(([k, v]) => { const g = n(v, 1, 1000); if (g !== null) t.goals[k.slice(0, 120)] = g; });
+  t.notes = words(raw.notes, 300);
+  if (Array.isArray(raw.routines))
+    raw.routines.slice(0, 50).forEach((r: unknown) => {
+      if (!isDict(r) || typeof r.id !== 'string' || !/^[a-z0-9]{1,24}$/.test(r.id) || typeof r.name !== 'string' || !Array.isArray(r.moves)) return;
+      const moves = r.moves.flatMap((m: unknown): RoutineMove[] =>
+        isDict(m) && typeof m.name === 'string' && exercise(m.name) ? [{ name: m.name, sets: Math.round(n(m.sets, 1, 10) ?? 3), reps: Math.round(n(m.reps, 1, 300) ?? 10), rest: Math.round(n(m.rest, 0, 600) ?? 90) }] : []
+      );
+      t.routines.push({ id: r.id, name: r.name.slice(0, 40), moves: moves.slice(0, 20) });
+    });
+  if (isDict(raw.food))
+    Object.entries(raw.food).forEach(([iso, list]) => {
+      if (!isIsoDate(iso) || !Array.isArray(list)) return;
+      const day = list.slice(0, 60).flatMap((f: unknown): FoodEntry[] =>
+        isDict(f) && typeof f.name === 'string' ? [{ name: f.name.slice(0, 60), kcal: n(f.kcal, 0, 5000) ?? 0, protein: n(f.protein, 0, 500) ?? 0, carbs: n(f.carbs, 0, 1000) ?? 0, fat: n(f.fat, 0, 500) ?? 0 }] : []
+      );
+      if (day.length) t.food[iso] = day;
+    });
+  if (isDict(raw.eaten)) Object.entries(raw.eaten).forEach(([iso, list]) => { if (isIsoDate(iso) && Array.isArray(list)) t.eaten[iso] = list.filter((x): x is string => typeof x === 'string').slice(0, 10); });
+  return t;
 }
 
 export function sanitiseWorkouts(raw: unknown): WorkoutLogs {
@@ -1023,7 +1138,8 @@ export function sanitiseWorkouts(raw: unknown): WorkoutLogs {
   if (!isDict(raw)) return out;
   Object.entries(raw).forEach(([iso, sessions]) => {
     if (!isIsoDate(iso) || !isDict(sessions)) return;
-    [...SESSION_ORDER, 'full_body' as const, KB_LOG].forEach((id) => {
+    const own = Object.keys(sessions).filter((k): k is OwnKey => /^own_[a-z0-9]{1,24}$/.test(k));
+    [...SESSION_ORDER, 'full_body' as const, KB_LOG, ...own].forEach((id) => {
       const log = sessions[id];
       if (!isDict(log)) return;
       const sets: Record<string, SetEntry[]> = {};
@@ -1038,7 +1154,12 @@ export function sanitiseWorkouts(raw: unknown): WorkoutLogs {
           });
         });
       }
-      out[iso] = { ...out[iso], [id]: { done: log.done === true, sets } };
+      const kept: SessionLog = { done: log.done === true, sets };
+      if (typeof log.name === 'string') kept.name = log.name.slice(0, 40);
+      if (typeof log.mins === 'number' && log.mins > 0 && log.mins < 600) kept.mins = Math.round(log.mins);
+      if (isDict(log.swaps)) kept.swaps = words(log.swaps, 60);
+      if (isDict(log.extra)) kept.extra = Object.fromEntries(Object.entries(log.extra).filter((x): x is [string, number] => typeof x[1] === 'number' && x[1] > 0 && x[1] <= 10));
+      out[iso] = { ...out[iso], [id]: kept };
     });
   });
   return out;
@@ -1076,7 +1197,8 @@ const KEYS = {
   profile: 'awaygains_profile_v1',
   workouts: 'awaygains_workouts_v1',
   galley: 'awaygains_galley_v1',
-  photos: 'awaygains_photos_v1'
+  photos: 'awaygains_photos_v1',
+  track: 'awaygains_track_v1'
 } as const;
 
 const read = (key: string): unknown => {
@@ -1092,7 +1214,8 @@ export const loadData = (): AppData => ({
   profile: sanitiseProfile(read(KEYS.profile)),
   workouts: sanitiseWorkouts(read(KEYS.workouts)),
   galley: sanitiseGalley(read(KEYS.galley)),
-  photos: sanitisePhotos(read(KEYS.photos))
+  photos: sanitisePhotos(read(KEYS.photos)),
+  track: sanitiseTrack(read(KEYS.track))
 });
 
 /** Returns false if the browser refused to save (private mode or storage full). */
@@ -1123,7 +1246,8 @@ export function parseBackup(text: string): AppData {
     profile: sanitiseProfile(raw.profile),
     workouts: sanitiseWorkouts(raw.workouts),
     galley: sanitiseGalley(raw.galley),
-    photos: sanitisePhotos(raw.photos)
+    photos: sanitisePhotos(raw.photos),
+    track: sanitiseTrack(raw.track)
   };
 }
 
