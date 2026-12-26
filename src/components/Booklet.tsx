@@ -6,11 +6,12 @@ import prepPhoto from '../assets/prep.jpg';
 import { Wordmark } from './Logo';
 import { FormFigure } from './Art';
 import { kbCircuit } from '../data/equipmentMap';
+import type { EquipmentItem } from '../data/equipmentMap';
 import { HEALTH_NOTE, SUPPLEMENTS, SUPPLEMENT_SAFETY } from '../data/menus';
 import type { Aisle } from '../data/menus';
 import {
-  EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dayTimes, formatDate, impose,
-  menuForDay, menuForWeek, movementsFor, portionText, scaleMenu, shoppingList, templateFor
+  EQUIPMENT_OPTIONS, GALLEY_PLATE, SESSION_CODE, SESSION_SHORT, dayTimes, formatDate, impose, isHome,
+  menuForDay, menuForWeek, movementsFor, planLabel, portionText, scaleMenu, shoppingList, templateFor
 } from '../lib/engine';
 import type { DayPlan, Macros, SheetSide, Targets, UserProfile } from '../lib/engine';
 
@@ -23,7 +24,17 @@ export interface BookletProps {
   volume: Volume;
   /** Print real dates, or leave a blank line to write them in. */
   dated: boolean;
+  /** Print the owner's name and details. Off for the ready-made downloads. */
+  personal?: boolean;
+  /** Extra words for the cover of a ready-made download, such as "no gym needed". */
+  coverNote?: string;
 }
+
+const GOAL_TEXT: Record<UserProfile['goal'], string> = {
+  recomp: 'Lose fat and build muscle',
+  fat_loss: 'Lose fat faster',
+  lean_bulk: 'Build muscle'
+};
 
 export const PAGES_PER_VOLUME = 44;
 export const SIDES: SheetSide[] = impose(PAGES_PER_VOLUME);
@@ -42,7 +53,7 @@ function Page({ n, label, children }: { n: number; label: string; children: Reac
   );
 }
 
-function Cover({ profile, volume, schedule, dated }: BookletProps) {
+function Cover({ profile, volume, schedule, dated, personal, coverNote }: BookletProps) {
   const weeks = weeksFor(volume);
   const days = schedule.filter((d) => weeks.includes(d.week));
   return (
@@ -51,7 +62,7 @@ function Cover({ profile, volume, schedule, dated }: BookletProps) {
         <img src={heroTall} alt="" className="coverart" />
         <div>
           <Wordmark stacked />
-          <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook, {profile.rotation} rota</p>
+          <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook, {planLabel(profile)}{coverNote ? `, ${coverNote}` : ''}</p>
           <h3 style={{ fontSize: '18pt', color: '#EFA21C', marginTop: '3mm' }}>
             Volume {volume}: weeks {weeks[0]} to {weeks[4]}
           </h3>
@@ -59,13 +70,14 @@ function Cover({ profile, volume, schedule, dated }: BookletProps) {
             {dated ? `${formatDate(days[0].iso, true)} to ${formatDate(days[34].iso, true)}` : 'Start on any Monday.'}
           </p>
         </div>
-        <p className="nameline">Name</p>
+        <p className="nameline">{personal && profile.name ? <strong style={{ fontSize: '13pt' }}>{profile.name}</strong> : 'Name'}</p>
       </div>
     </section>
   );
 }
 
-function TargetsPage({ profile, targets }: BookletProps) {
+function TargetsPage({ profile, targets, personal }: BookletProps) {
+  const home = isHome(profile);
   return (
     <Page n={2} label="Your targets">
       <div className="photohead">
@@ -74,12 +86,19 @@ function TargetsPage({ profile, targets }: BookletProps) {
           <h2>Your numbers</h2>
         </div>
       </div>
+      {personal && (
+        <p>
+          Worked out for {profile.weightKg} kg, {profile.heightCm} cm, age {profile.age}. Goal: {GOAL_TEXT[profile.goal].toLowerCase()}.
+        </p>
+      )}
       <div className="rows">
         {(
-          [
-            ['Shift days', targets.work],
-            ['Leave days', targets.home]
-          ] as [string, Macros][]
+          (home
+            ? [['Every day', targets.home]]
+            : [
+                ['Shift days', targets.work],
+                ['Leave days', targets.home]
+              ]) as [string, Macros][]
         ).map(([name, m]) => (
           <div key={name}>
             <h3>{name}</h3>
@@ -91,7 +110,9 @@ function TargetsPage({ profile, targets }: BookletProps) {
       <div className="rows">
         <div className="box">
           <p>
-            {targets.extraSteps > 0
+            {home
+              ? `Aim for ${profile.homeSteps.toLocaleString('en-GB')} steps a day. Your calories are worked out for that.`
+              : targets.extraSteps > 0
               ? `Add about ${targets.extraSteps.toLocaleString('en-GB')} steps on shift days. Two short walks, before and after shift, will do it.`
               : `Your ${profile.workSteps.toLocaleString('en-GB')} shift steps cover your cardio. Put your effort into lifting and sleep.`}
           </p>
@@ -108,7 +129,7 @@ function TargetsPage({ profile, targets }: BookletProps) {
         <h3>How to use this book</h3>
         <p style={{ marginTop: '1mm' }}>
           There is a page for all 35 days. Write the weight and reps in each white box, for example 60 × 10. When every set reaches the top
-          of the rep range, add 2.5 to 5 kg next time. Hatched boxes are not needed that day.
+          of the rep range, add 2.5 to 5 kg next time. Grey boxes are not needed that day.
         </p>
       </div>
       <div>
@@ -137,10 +158,12 @@ function TargetsPage({ profile, targets }: BookletProps) {
         <h3>Equipment in this plan</h3>
         <div className="rows" style={{ marginTop: '1mm' }}>
           {(
-            [
-              ['On rotation', profile.workEquipment],
-              ['On leave', profile.homeEquipment]
-            ] as const
+            (home
+              ? [['Where you train', profile.homeEquipment]]
+              : [
+                  ['On rotation', profile.workEquipment],
+                  ['On leave', profile.homeEquipment]
+                ]) as [string, EquipmentItem[]][]
           ).map(([name, kit]) => (
             <div key={name}>
               <p>{name}</p>
@@ -158,7 +181,10 @@ const AISLES: Aisle[] = ['Protein', 'Carbs', 'Fruit and veg', 'Dairy and extras'
 
 function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; targets: Targets; week: number; days: DayPlan[]; n: number }) {
   const list = shoppingList(profile, targets, days);
-  const galley = profile.cateringMode === 'employer_catered';
+  const home = isHome(profile);
+  const galley = !home && profile.cateringMode === 'employer_catered';
+  const workouts = days.filter((d) => d.session).length;
+  const circuits = days.filter((d) => d.kb != null).length;
   const shiftDays = days.filter((d) => d.type === 'shift').length;
   const menu = scaleMenu(menuForWeek(profile.menu, week), targets.work);
   return (
@@ -169,7 +195,9 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
         <div>
           <h2>Week {week}</h2>
           <p>
-            {shiftDays} shift {shiftDays === 1 ? 'day' : 'days'}, {7 - shiftDays} leave {7 - shiftDays === 1 ? 'day' : 'days'}, {days.filter((d) => d.session).length} workouts
+            {home ? '' : `${shiftDays} shift ${shiftDays === 1 ? 'day' : 'days'}, ${7 - shiftDays} leave ${7 - shiftDays === 1 ? 'day' : 'days'}, `}
+            {workouts} {workouts === 1 ? 'workout' : 'workouts'}
+            {circuits > 0 ? `, ${circuits} kettlebell ${circuits === 1 ? 'circuit' : 'circuits'}` : ''}
           </p>
         </div>
       </div>
@@ -187,8 +215,9 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
               <td key={d.day} style={{ height: '12mm', verticalAlign: 'top', background: d.session ? '#FBE3B4' : '#fff' }}>
                 <strong>{d.session ? SESSION_CODE[d.session] : 'Rest'}</strong>
                 <br />
-                {d.type === 'leave' ? 'Leave' : 'Shift'}
+                {home ? '' : d.type === 'leave' ? 'Leave' : 'Shift'}
                 {d.express ? ', express' : ''}
+                {d.kb != null ? `${home ? '' : ', '}KB` : ''}
               </td>
             ))}
           </tr>
@@ -266,6 +295,7 @@ function WeekPage({ profile, targets, week, days, n }: { profile: UserProfile; t
 
 function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; targets: Targets; day: DayPlan; dated: boolean; n: number }) {
   const t = dayTimes(profile, { type: day.type, express: day.express, kb: day.kb });
+  const home = isHome(profile);
   const target = day.type === 'shift' ? targets.work : targets.home;
   const galley = day.type === 'shift' && profile.cateringMode === 'employer_catered';
   const menu = menuForDay(profile, targets, day);
@@ -281,9 +311,9 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
       <div className="dayhead">
         <div className="num">{day.day}</div>
         <div className="what">
-          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
+          <h3 style={{ fontSize: '15pt' }}>{day.session ? `${SESSION_SHORT[day.session]}${day.express ? ' (express)' : ''}` : home ? (day.kb != null ? 'Kettlebell circuit' : 'Rest day') : day.type === 'leave' ? 'Leave: recovery' : 'Shift: lifting rest day'}</h3>
           <p style={{ marginTop: '0.6mm' }}>
-            {day.weekday}, week {day.week}. {day.type === 'shift' ? 'Shift' : 'Leave'} day {day.blockDay}
+            {day.weekday}, week {day.week}{home ? '' : `. ${day.type === 'shift' ? 'Shift' : 'Leave'} day ${day.blockDay}`}
           </p>
         </div>
         <div className="what" style={{ flex: 'none', textAlign: 'right' }}>
@@ -294,14 +324,15 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
 
       {day.kb != null && t.kb && (
         <p style={{ margin: '0 0 1.2mm', padding: '0.8mm 1.6mm', border: '0.3mm solid #EFA21C', fontSize: '7pt', lineHeight: 1.25 }}>
-          <strong>{t.kb} kettlebell circuit</strong> (50 s each, 10 s switch, 6 rounds): {kbCircuit(day.kb).map((m) => m.replace('Kettlebell ', '')).join(', ')}. ☐
+          <strong>{t.kb} kettlebell circuit</strong> (50 s each, 10 s switch, 6 rounds): {kbCircuit(day.kb).map((m) => m.replace('Kettlebell ', '')).join(', ')}.{' '}
+          <span className="tick" style={{ width: '2.4mm', height: '2.4mm', verticalAlign: '-0.3mm' }} />
         </p>
       )}
       {day.session ? (
         <div>
           <div style={{ marginBottom: '1.8mm' }}>
             <p>
-              {templateFor(day.session).focus}. {day.gym === 'work' ? 'Site gym' : 'Home gym'}, about {t.gym}.{' '}
+              {templateFor(day.session).focus}. {home ? 'About' : `${day.gym === 'work' ? 'Site gym' : 'Home gym'}, about`} {t.gym}.{' '}
               {day.express ? 'Early 45-minute session before your last shift: pair the exercises and keep rests to 45 seconds.' : 'Lower each rep for 2 to 3 seconds.'}
             </p>
           </div>
@@ -324,9 +355,9 @@ function DayPage({ profile, targets, day, dated, n }: { profile: UserProfile; ta
             </thead>
             <tbody>
               {moves.map((m) => (
-                <tr key={m.name} style={{ height: day.kb != null ? (moves.length > 4 ? '7.5mm' : '9.4mm') : moves.length > 4 ? '9.6mm' : '11.2mm' }}>
+                <tr key={m.name} style={{ height: day.kb != null ? (moves.length > 4 ? '7.5mm' : '9.4mm') : moves.length > 5 ? '8mm' : moves.length > 4 ? '9.6mm' : '11.2mm' }}>
                   <td style={{ padding: '0.5mm' }}>
-                    <FormFigure movement={m.name} className={day.kb != null || moves.length > 4 ? 'pw11' : 'pw12'} />
+                    <FormFigure movement={m.name} className={moves.length > 5 ? 'pw9' : day.kb != null || moves.length > 4 ? 'pw11' : 'pw12'} />
                   </td>
                   <td>
                     <strong>{m.name}</strong>
@@ -456,6 +487,7 @@ function ScorecardPage({ volume }: { volume: Volume }) {
 }
 
 function BackCover({ schedule, volume, profile }: BookletProps) {
+  const home = isHome(profile);
   const weeks = weeksFor(volume);
   return (
     <section className="a5 cover">
@@ -475,7 +507,7 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
                     borderRadius: '0.6mm',
                     background: d.session ? '#fff' : 'transparent',
                     color: d.session ? '#080808' : '#fff',
-                    border: `0.4mm solid ${d.type === 'shift' ? '#EFA21C' : '#8A857D'}`
+                    border: `0.4mm solid ${d.type === 'shift' || home ? '#EFA21C' : '#8A857D'}`
                   }}
                 >
                   {d.day}
@@ -485,7 +517,8 @@ function BackCover({ schedule, volume, profile }: BookletProps) {
               ))}
           </div>
           <p style={{ marginTop: '3mm' }}>
-            Amber border: shift. Grey border: leave. LA and LB are lower body sessions, UA and UB are upper body. Built for a {profile.rotation} rotation.
+            White boxes are workouts.{home ? '' : ' Amber border: at work. Grey border: at home.'} Delts is shoulders and triceps. Built for {home ? 'training' : 'a'}{' '}
+            {planLabel(profile)}.
           </p>
         </div>
         <p>{HEALTH_NOTE}</p>

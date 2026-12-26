@@ -9,14 +9,15 @@ import type { IconName } from './components/Art';
 import { BookletPage, BookletSheet, PAGES_PER_VOLUME, PrintableBooklet, SIDES } from './components/Booklet';
 import type { BookletProps, Volume } from './components/Booklet';
 import { LogoMark, Wordmark } from './components/Logo';
+import { PhotoPrompt, PhotosPanel } from './components/Photos';
 import { Welcome } from './components/Welcome';
 import {
-  EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, buildSchedule, calcTargets,
-  KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, isIsoDate, lastSets, loadData, makeBackup, menuForWeek,
-  movementsFor, parseBackup, portionText, sanitiseProfile, saveData, scaleMenu, shoppingList, todayIso
+  EQUIPMENT_OPTIONS, LIMITS, ROTATIONS, ROTATION_KEYS, WEEKDAYS, buildSchedule, calcTargets,
+  KB_LOG, cleanNumber, currentDay, dailyPlan, dayTimes, emptySets, formatDate, homeCircuitDays, isHome, isIsoDate, lastSets, loadData, makeBackup, menuForDay,
+  movementsFor, nextBlockPhotos, parseBackup, planLabel, portionText, sanitiseProfile, saveData, shoppingList, todayIso
 } from './lib/engine';
 import type {
-  AppData, DayPlan, GalleyLogs, LogKey, Macros, MenuChoice, Movement, SessionLog, SetEntry, Targets, UserProfile,
+  AppData, DayPlan, GalleyLogs, LogKey, Macros, MenuChoice, Movement, Photos, PlanType, SessionLog, SetEntry, Targets, UserProfile,
   WorkoutLogs
 } from './lib/engine';
 
@@ -173,6 +174,131 @@ const GYMS: { id: string; label: string; kit: EquipmentItem[] }[] = [
 const gymId = (kit: EquipmentItem[]): string =>
   GYMS.find((g) => g.kit.length === kit.length && g.kit.every((k) => kit.includes(k)))?.id ?? '';
 
+/** The first choice: a rotation, or a normal week at home. */
+function PlanTypeField({ profile, patch }: { profile: UserProfile; patch: Patch }) {
+  const options: { id: PlanType; title: string; text: string }[] = [
+    { id: 'away', title: 'I work away', text: 'A plan built around your rota, for work and for home.' },
+    { id: 'home', title: 'I live at home', text: 'A full 70-day plan on the days you choose.' }
+  ];
+  return (
+    <div role="group" aria-label="Type of plan" className="grid gap-3 sm:grid-cols-2">
+      {options.map((o) => {
+        const on = profile.planType === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => patch({ planType: o.id })}
+            className={`flex min-h-[84px] items-center gap-4 rounded border-2 p-4 text-left ${on ? 'border-amber bg-plate' : 'border-rail hover:border-white'}`}
+          >
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${on ? 'border-amber bg-amber text-carbon' : 'border-dim'}`}>
+              {on && <Icon name="check" className="h-4 w-4" />}
+            </span>
+            <span>
+              <span className="block text-lg font-semibold">{o.title}</span>
+              <span className="block text-sm text-dim">{o.text}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function StartDateField({ profile, patch }: { profile: UserProfile; patch: Patch }) {
+  return (
+    <label className="block max-w-sm text-dim">
+      <span className="mb-1 block">Day 1 of your 70 days</span>
+      <input
+        type="date"
+        className="field"
+        value={profile.startDate}
+        onChange={(e) => {
+          if (isIsoDate(e.target.value)) patch({ startDate: e.target.value });
+        }}
+      />
+      <span className="mt-1 block text-sm">{profile.startDate === todayIso() ? 'Starts today.' : `Starts ${formatDate(profile.startDate, true)}.`}</span>
+    </label>
+  );
+}
+
+/** Home plan: which weekdays, and what time. */
+function HomeWeekFields({ profile, patch }: { profile: UserProfile; patch: Patch }) {
+  const n = profile.trainDays.length;
+  const toggle = (d: number) => {
+    const next = profile.trainDays.includes(d) ? profile.trainDays.filter((x) => x !== d) : [...profile.trainDays, d].sort((a, b) => a - b);
+    if (next.length >= 2 && next.length <= 6) patch({ trainDays: next });
+  };
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="mb-2 text-dim">Which days will you train? Pick 2 to 6.</p>
+        <div role="group" aria-label="Training days" className="grid grid-cols-7 gap-1.5">
+          {WEEKDAYS.map((w, d) => (
+            <button
+              key={w}
+              type="button"
+              aria-label={w}
+              aria-pressed={profile.trainDays.includes(d)}
+              onClick={() => toggle(d)}
+              className={`min-h-[52px] rounded text-sm font-semibold ${profile.trainDays.includes(d) ? 'bg-amber text-carbon' : 'bg-raised text-white hover:bg-rail'}`}
+            >
+              {w.slice(0, 3)}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-sm text-dim">
+          {n} days: {n <= 3 ? 'full-body workouts, so every muscle is trained each week.' : 'chest, legs, shoulders, back and core in turn.'}
+        </p>
+      </div>
+      <div className="grid max-w-sm grid-cols-2 gap-3">
+        {(
+          [
+            ['Wake up', 'wakeTime'],
+            ['Train at', 'trainTime']
+          ] as const
+        ).map(([label, key]) => (
+          <label key={key} className="block text-dim">
+            <span className="mb-1 block">{label}</span>
+            <input
+              type="time"
+              className="field"
+              value={profile[key]}
+              onChange={(e) => {
+                if (e.target.value) patch({ [key]: e.target.value });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      <StartDateField profile={profile} patch={patch} />
+    </div>
+  );
+}
+
+/** Home plan: steps and gym. */
+function HomeGymFields({ profile, patch }: { profile: UserProfile; patch: Patch }) {
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="mb-1 text-dim">Your average daily steps</p>
+        <p className="mb-3 text-sm text-dim">Check your phone's health app or your watch. Not sure? Tap the closest.</p>
+        <div className="max-w-[180px]">
+          <NumberField label="Steps a day" value={profile.homeSteps} limits={LIMITS.homeSteps} onChange={(homeSteps) => patch({ homeSteps })} />
+        </div>
+        <div className="mt-3">
+          <Choice<number> label="Typical steps" value={profile.homeSteps} options={STEP_LEVELS} onChange={(homeSteps) => patch({ homeSteps })} />
+        </div>
+      </div>
+      <div>
+        <p className="mb-2 text-dim">What will you train with?</p>
+        <Choice<string> label="Your gym" value={gymId(profile.homeEquipment)} options={GYMS} onChange={(id) => patch({ homeEquipment: GYMS.find((g) => g.id === id)?.kit })} />
+      </div>
+    </div>
+  );
+}
+
 function RotaFields({ profile, patch }: { profile: UserProfile; patch: Patch }) {
   return (
     <div className="space-y-5">
@@ -191,18 +317,7 @@ function RotaFields({ profile, patch }: { profile: UserProfile; patch: Patch }) 
           }}
         />
       </label>
-      <label className="block max-w-sm text-dim">
-        <span className="mb-1 block">Day 1 of your 70 days</span>
-        <input
-          type="date"
-          className="field"
-          value={profile.startDate}
-          onChange={(e) => {
-            if (isIsoDate(e.target.value)) patch({ startDate: e.target.value });
-          }}
-        />
-        <span className="mt-1 block text-sm">{profile.startDate === todayIso() ? 'Starts today.' : `Starts ${formatDate(profile.startDate, true)}.`}</span>
-      </label>
+      <StartDateField profile={profile} patch={patch} />
       {ROTATIONS[profile.rotation].off >= 7 && (
         <label className="flex min-h-[44px] items-center gap-3">
           <input type="checkbox" className="h-6 w-6 accent-amber" checked={profile.leaveTraining} onChange={(e) => patch({ leaveTraining: e.target.checked })} />
@@ -290,7 +405,8 @@ function WorkFields({ profile, patch }: { profile: UserProfile; patch: Patch }) 
 
 function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Patch; onExit: () => void }) {
   const [step, setStep] = useState(0);
-  const titles = ['When do you work?', 'About you', 'Your shifts'];
+  const home = isHome(profile);
+  const titles = ['Which plan suits you?', 'About you', home ? 'Your gym and steps' : 'Your shifts'];
   const go = (n: number) => {
     setStep(n);
     window.scrollTo(0, 0);
@@ -309,9 +425,14 @@ function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Pat
         </div>
         <p className="mb-6 text-sm text-dim">Question {step + 1} of 3</p>
         <h1 className="display mb-7 text-4xl lg:text-5xl">{titles[step]}</h1>
-        {step === 0 && <RotaFields profile={profile} patch={patch} />}
+        {step === 0 && (
+          <div className="space-y-8">
+            <PlanTypeField profile={profile} patch={patch} />
+            {home ? <HomeWeekFields profile={profile} patch={patch} /> : <RotaFields profile={profile} patch={patch} />}
+          </div>
+        )}
         {step === 1 && <BodyFields profile={profile} patch={patch} />}
-        {step === 2 && <WorkFields profile={profile} patch={patch} />}
+        {step === 2 && (home ? <HomeGymFields profile={profile} patch={patch} /> : <WorkFields profile={profile} patch={patch} />)}
         <div className="mt-10 flex gap-3">
           <Button onClick={() => (step > 0 ? go(step - 1) : onExit())}>Back</Button>
           {step < 2 ? (
@@ -319,7 +440,10 @@ function FirstRun({ profile, patch, onExit }: { profile: UserProfile; patch: Pat
               Next
             </Button>
           ) : (
-            <Button kind="main" icon="check" onClick={() => patch({ ready: true })}>
+            <Button kind="main" icon="check" onClick={() => {
+              patch({ ready: true });
+              window.scrollTo(0, 0);
+            }}>
               Build my plan
             </Button>
           )}
@@ -339,10 +463,11 @@ const WORKOUT_NAME: Record<SessionId, string> = {
   shoulders_triceps: 'Shoulders and triceps',
   back: 'Back',
   legs: 'Legs',
-  core: 'Core'
+  core: 'Core',
+  full_body: 'Full body'
 };
 const WORKOUT_SHORT = WORKOUT_NAME;
-const WORKOUT_WORD: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core' };
+const WORKOUT_WORD: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core', full_body: 'Full' };
 const PLACE = { shift: 'At work', leave: 'At home' } as const;
 
 const isLogged = (s: SetEntry): boolean => s.reps !== '';
@@ -591,7 +716,7 @@ function KbCircuit({ moves, done, onDone, onClose }: { moves: string[]; done: bo
               <Icon name="check" className="h-10 w-10" />
             </span>
             <h2 className="display text-4xl">Circuit done</h2>
-            <p className="mt-3 text-dim">Saved. Now have breakfast with plenty of water.</p>
+            <p className="mt-3 text-dim">Saved. Now eat, and drink plenty of water.</p>
             <button type="button" onClick={onClose} className="mt-8 min-h-[60px] w-full rounded bg-amber text-lg font-bold text-carbon hover:bg-white">
               Back to today
             </button>
@@ -886,7 +1011,8 @@ function TodayTab({
 
   const food = day.type === 'leave' ? targets.home : targets.work;
   const canteen = day.type === 'shift' && profile.cateringMode === 'employer_catered';
-  const menu = day.type === 'shift' ? scaleMenu(menuForWeek(profile.menu, day.week), food) : scaleMenu('leave', food);
+  const home = isHome(profile);
+  const menu = menuForDay(profile, targets, day);
   const list = shoppingList(profile, targets, schedule.filter((d) => d.week === day.week));
   const isToday = day.iso === today;
   const times = dayTimes(profile, { type: day.type, express, kb: day.kb });
@@ -903,10 +1029,12 @@ function TodayTab({
         <p className="text-dim">
           {isToday ? 'Today' : day.weekday}, {formatDate(day.iso)} · Day {day.day} of 70
         </p>
-        <p className="mt-1 flex items-center gap-2 font-semibold">
-          <span className={`h-2.5 w-2.5 rounded-full ${day.type === 'shift' ? 'bg-amber' : 'bg-steel'}`} />
-          {PLACE[day.type]}
-        </p>
+        {!home && (
+          <p className="mt-1 flex items-center gap-2 font-semibold">
+            <span className={`h-2.5 w-2.5 rounded-full ${day.type === 'shift' ? 'bg-amber' : 'bg-steel'}`} />
+            {PLACE[day.type]}
+          </p>
+        )}
       </header>
 
       {day.kb != null && times.kb && (
@@ -1092,7 +1220,7 @@ function TodayTab({
             </ul>
           </More>
         )}
-        {day.type === 'shift' && !canteen && (
+        {(day.type === 'shift' || home) && !canteen && (
           <More title="Change the menu">
             <Choice<MenuChoice>
               label="Menu"
@@ -1110,16 +1238,20 @@ function TodayTab({
         <More title={session ? 'Change the workout' : 'Train anyway'}>
           <p className="mb-2 text-dim">Workout</p>
           <Choice<string> label="Workout" value={session ?? ''} options={WORKOUT_TEMPLATES.map((t) => ({ id: t.id, label: WORKOUT_SHORT[t.id] }))} onChange={(id) => setSession(id as SessionId)} />
-          <p className="mb-2 mt-4 text-dim">Gym</p>
-          <Choice<'work' | 'home'>
-            label="Gym"
-            value={gym}
-            options={[
-              { id: 'work', label: 'Gym at work' },
-              { id: 'home', label: 'At home' }
-            ]}
-            onChange={setGym}
-          />
+          {!home && (
+            <>
+              <p className="mb-2 mt-4 text-dim">Gym</p>
+              <Choice<'work' | 'home'>
+                label="Gym"
+                value={gym}
+                options={[
+                  { id: 'work', label: 'Gym at work' },
+                  { id: 'home', label: 'At home' }
+                ]}
+                onChange={setGym}
+              />
+            </>
+          )}
         </More>
         <More title="Supplements (optional)">
           <ul className="space-y-4">
@@ -1284,6 +1416,8 @@ function PlanTab({
 }) {
   const weeks = Array.from({ length: 10 }, (_, w) => schedule.slice(w * 7, w * 7 + 7));
   const sessions = schedule.filter((d) => d.session).length;
+  const home = isHome(profile);
+  const circuits = schedule.some((d) => d.kb != null);
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <header>
@@ -1297,7 +1431,16 @@ function PlanTab({
       </header>
       <div className="card p-4 sm:p-6">
         <p className="mb-4 text-dim">
-          <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home. KB marks a 5am kettlebell circuit. Tap a day to open it.
+          {home ? (
+            <>
+              <span className="font-semibold text-amber">Amber</span> days are workouts.{' '}
+            </>
+          ) : (
+            <>
+              <span className="font-semibold text-amber">Amber</span> days are at work, <span className="font-semibold text-steel">grey</span> days are at home.{' '}
+            </>
+          )}
+          {circuits && 'KB marks a kettlebell circuit. '}Tap a day to open it.
         </p>
       <div className="grid grid-cols-7 gap-1 text-center text-sm text-dim sm:gap-2">
         {weeks[0].map((d) => (
@@ -1311,14 +1454,14 @@ function PlanTab({
           </p>
           <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {week.map((d) => {
-              const shift = d.type === 'shift';
+              const shift = d.type === 'shift' || (home && d.session !== null);
               const finished = done.has(d.iso);
               return (
                 <button
                   key={d.iso}
                   type="button"
                   onClick={() => onOpen(d.iso)}
-                  aria-label={`Day ${d.day}, ${d.weekday} ${formatDate(d.iso)}, ${PLACE[d.type]}, ${d.session ? WORKOUT_NAME[d.session] : 'rest'}${finished ? ', done' : ''}`}
+                  aria-label={`Day ${d.day}, ${d.weekday} ${formatDate(d.iso)}, ${home ? '' : `${PLACE[d.type]}, `}${d.session ? WORKOUT_NAME[d.session] : 'rest'}${finished ? ', done' : ''}`}
                   className={`relative flex min-h-[56px] flex-col items-start justify-between rounded-sm p-1.5 text-left leading-none hover:brightness-125 sm:p-2.5 ${
                     d.session ? `text-carbon ${shift ? 'bg-amber' : 'bg-steel'}` : shift ? 'bg-amber/20 text-amber' : 'bg-raised text-steel'
                   } ${d.iso === today ? 'outline outline-2 outline-offset-2 outline-white' : ''}`}
@@ -1339,10 +1482,10 @@ function PlanTab({
       ))}
       </div>
       <Button kind="main" icon="print" onClick={onBooklet}>
-        Print as a pocket logbook
+        See and print my logbook
       </Button>
-      <More title="Change my rota">
-        <RotaFields profile={profile} patch={patch} />
+      <More title={home ? 'Change my training days' : 'Change my rota'}>
+        {home ? <HomeWeekFields profile={profile} patch={patch} /> : <RotaFields profile={profile} patch={patch} />}
       </More>
     </div>
   );
@@ -1379,7 +1522,7 @@ function ImportBackup({ restore }: { restore: (d: AppData) => void }) {
       {pending && (
         <div className="mt-4 rounded border border-amber p-4">
           <p>
-            This backup has {Object.keys(pending.workouts).length} logged training days and a {pending.profile.rotation} rotation. Importing it
+            This backup has {Object.keys(pending.workouts).length} logged training days on a {planLabel(pending.profile)} plan. Importing it
             replaces everything on this device.
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
@@ -1415,7 +1558,7 @@ function ExportBackup({ data }: { data: AppData }) {
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-    setMessage('Backup exported. Keep the file somewhere safe, such as your cloud drive.');
+    setMessage('Backup exported. Keep the file somewhere safe and private. It includes your progress photos.');
   };
 
   return (
@@ -1460,7 +1603,7 @@ function KitPicker({ title, value, onChange }: { title: string; value: Equipment
   );
 }
 
-function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; patch: Patch; targets: Targets; data: AppData; restore: (d: AppData) => void }) {
+function SettingsTab({ profile, patch, data, restore, setPhotos, onBooklet }: { profile: UserProfile; patch: Patch; data: AppData; restore: (d: AppData) => void; setPhotos: (p: Photos) => void; onBooklet: () => void }) {
   // Changes are made to a draft first, then applied to the whole plan with one button.
   const [draft, setDraft] = useState<UserProfile>(profile);
   const [message, setMessage] = useState('');
@@ -1470,19 +1613,26 @@ function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; 
     setDraft((prev) => sanitiseProfile({ ...prev, ...p }));
   };
   const changed = JSON.stringify(draft) !== JSON.stringify(profile);
+  const home = isHome(draft);
   const before = calcTargets(profile);
   const targets = calcTargets(draft);
   const apply = () => {
     const notes: string[] = [];
-    if (targets.work.kcal !== before.work.kcal) notes.push(`work-day food ${num(before.work.kcal)} → ${num(targets.work.kcal)} kcal`);
-    if (targets.home.kcal !== before.home.kcal) notes.push(`home-day food ${num(before.home.kcal)} → ${num(targets.home.kcal)} kcal`);
+    if (draft.planType !== profile.planType) notes.push(home ? 'switched to a plan for training at home' : 'switched to a plan built around your rota');
+    if (home && JSON.stringify(draft.trainDays) !== JSON.stringify(profile.trainDays)) notes.push(`workouts moved to your ${draft.trainDays.length} training days`);
+    if (home && (draft.wakeTime !== profile.wakeTime || draft.trainTime !== profile.trainTime)) notes.push('meal, workout and bed times moved');
+    if (home && targets.home.kcal !== before.home.kcal) notes.push(`daily food ${num(before.home.kcal)} → ${num(targets.home.kcal)} kcal`);
+    if (!home && targets.work.kcal !== before.work.kcal) notes.push(`work-day food ${num(before.work.kcal)} → ${num(targets.work.kcal)} kcal`);
+    if (!home && targets.home.kcal !== before.home.kcal) notes.push(`home-day food ${num(before.home.kcal)} → ${num(targets.home.kcal)} kcal`);
     if (JSON.stringify(draft.workEquipment) !== JSON.stringify(profile.workEquipment) || JSON.stringify(draft.homeEquipment) !== JSON.stringify(profile.homeEquipment) || draft.jointFriendly !== profile.jointFriendly)
       notes.push('every workout now uses the equipment you picked');
-    if (draft.rotation !== profile.rotation || draft.firstShift !== profile.firstShift || draft.startDate !== profile.startDate) notes.push('all 70 days rearranged around your rota');
+    if (draft.kbCircuits !== profile.kbCircuits) notes.push(draft.kbCircuits ? 'kettlebell circuits added' : 'kettlebell circuits taken out');
+    if (!home && (draft.rotation !== profile.rotation || draft.firstShift !== profile.firstShift)) notes.push('all 70 days rearranged around your rota');
+    if (draft.startDate !== profile.startDate) notes.push(`day 1 is now ${formatDate(draft.startDate)}`);
     if (draft.shiftStart !== profile.shiftStart || draft.shiftHours !== profile.shiftHours) notes.push('meal, workout and bed times moved to fit your shift');
     if (draft.cateringMode !== profile.cateringMode) notes.push(draft.cateringMode === 'self_catered' ? 'shift meals are now recipes you cook' : 'shift meals now follow the canteen guide');
     patch(draft);
-    setMessage(`Plan updated: ${notes.length ? notes.join('; ') : 'all 70 days rebuilt'}.`);
+    setMessage(`Plan and logbook updated: ${notes.length ? notes.join('; ') : 'your changes are in'}.`);
     window.scrollTo(0, 0);
   };
   const KcalLine = ({ name, now, was, colour }: { name: string; now: Macros; was: Macros; colour: string }) => (
@@ -1497,15 +1647,28 @@ function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; 
     <div className="mx-auto max-w-2xl space-y-4 pb-24">
       <h1 className="display text-4xl sm:text-5xl">Me</h1>
       {message && (
-        <p role="status" className="flex items-start gap-3 rounded border border-amber bg-plate p-4">
-          <Icon name="check" className="mt-0.5 h-5 w-5 shrink-0 text-amber" />
-          {message}
-        </p>
+        <div role="status" className="rounded border border-amber bg-plate p-4">
+          <p className="flex items-start gap-3">
+            <Icon name="check" className="mt-0.5 h-5 w-5 shrink-0 text-amber" />
+            {message}
+          </p>
+          <div className="mt-3">
+            <Button kind="main" icon="booklet" onClick={onBooklet}>
+              See my updated logbook
+            </Button>
+          </div>
+        </div>
       )}
       <Panel>
         <dl className="grid grid-cols-2 gap-4">
-          <KcalLine name="Day at work" now={targets.work} was={before.work} colour="text-amber" />
-          <KcalLine name="Day at home" now={targets.home} was={before.home} colour="text-steel" />
+          {home ? (
+            <KcalLine name="Every day" now={targets.home} was={before.home} colour="text-amber" />
+          ) : (
+            <>
+              <KcalLine name="Day at work" now={targets.work} was={before.work} colour="text-amber" />
+              <KcalLine name="Day at home" now={targets.home} was={before.home} colour="text-steel" />
+            </>
+          )}
         </dl>
         {targets.floored && (
           <p className="mt-4 rounded border border-amber p-3 text-sm">
@@ -1520,12 +1683,27 @@ function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; 
       </Panel>
       <p className="text-sm text-dim">Change anything below, then tap Update my plan. Your workouts, food, times and printable logbook all change to match.</p>
       <More title="About you">
+        <label className="mb-5 block max-w-sm text-dim">
+          <span className="mb-1 block">Name, for your logbook cover (optional)</span>
+          <input className="field" maxLength={40} autoComplete="name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
+        </label>
         <BodyFields profile={draft} patch={edit} />
       </More>
-      <More title="Your rota">
-        <RotaFields profile={draft} patch={edit} />
+      <More title="Your photos">
+        <PhotosPanel photos={data.photos} onChange={setPhotos} />
       </More>
-      <More title="Your shifts">
+      <More title={home ? 'Your training week' : 'Your rota'}>
+        <div className="space-y-8">
+          <PlanTypeField profile={draft} patch={edit} />
+          {home ? <HomeWeekFields profile={draft} patch={edit} /> : <RotaFields profile={draft} patch={edit} />}
+        </div>
+      </More>
+      {home && (
+        <More title="Your gym and steps">
+          <HomeGymFields profile={draft} patch={edit} />
+        </More>
+      )}
+      {!home && <More title="Your shifts">
         <WorkFields profile={draft} patch={edit} />
         <div className="mt-5 grid grid-cols-2 gap-4">
           <label className="block text-dim">
@@ -1541,7 +1719,7 @@ function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; 
           </label>
           <NumberField label="Shift hours" value={draft.shiftHours} limits={LIMITS.shiftHours} step={0.5} onChange={(shiftHours) => edit({ shiftHours })} />
         </div>
-      </More>
+      </More>}
       <More title="Gym equipment">
         <button
           type="button"
@@ -1553,9 +1731,21 @@ function SettingsTab({ profile, patch, data, restore }: { profile: UserProfile; 
           <span className="flex-1 font-semibold">Go easy on my knees, elbows and back</span>
           <span className="font-semibold">{draft.jointFriendly ? 'On' : 'Off'}</span>
         </button>
+        {(draft.homeEquipment.includes('kettlebells') || (!home && draft.workEquipment.includes('kettlebells'))) && (!home || homeCircuitDays(draft.trainDays).length > 0) && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={draft.kbCircuits}
+            onClick={() => edit({ kbCircuits: !draft.kbCircuits })}
+            className={`mb-5 flex w-full items-center gap-4 rounded border-2 p-3 text-left ${draft.kbCircuits ? 'border-amber bg-carbon' : 'border-rail'}`}
+          >
+            <span className="flex-1 font-semibold">Add 30-minute kettlebell circuits{home ? ' on days between workouts' : ', twice a week'}</span>
+            <span className="font-semibold">{draft.kbCircuits ? 'On' : 'Off'}</span>
+          </button>
+        )}
         <div className="space-y-6">
-          <KitPicker title="When you are away" value={draft.workEquipment} onChange={(workEquipment) => edit({ workEquipment })} />
-          <KitPicker title="At home" value={draft.homeEquipment} onChange={(homeEquipment) => edit({ homeEquipment })} />
+          {!home && <KitPicker title="When you are away" value={draft.workEquipment} onChange={(workEquipment) => edit({ workEquipment })} />}
+          <KitPicker title={home ? 'What you train with' : 'At home'} value={draft.homeEquipment} onChange={(homeEquipment) => edit({ homeEquipment })} />
         </div>
       </More>
       {changed && (
@@ -1697,11 +1887,15 @@ function BookletTab({ book, setVolume, setDated, onBack }: { book: BookletProps;
 /* App                                                                 */
 /* ------------------------------------------------------------------ */
 
+/** At home the day turns over in the small hours; on nights it follows the shift. */
+const dayFor = (p: UserProfile): string => (isHome(p) ? currentDay('07:00', 10) : currentDay(p.shiftStart, p.shiftHours));
+
 export default function App() {
   const [initial] = useState<AppData>(loadData);
   const [profile, setProfile] = useState<UserProfile>(initial.profile);
   const [workouts, setWorkouts] = useState<WorkoutLogs>(initial.workouts);
   const [galley, setGalley] = useState<GalleyLogs>(initial.galley);
+  const [photos, setPhotos] = useState<Photos>(initial.photos);
   const [saveFailed, setSaveFailed] = useState(false);
 
   const [started, setStarted] = useState(false);
@@ -1710,7 +1904,7 @@ export default function App() {
   const [volume, setVolume] = useState<Volume>(1);
   const [dated, setDated] = useState(true);
 
-  const [today, setToday] = useState(() => currentDay(initial.profile.shiftStart, initial.profile.shiftHours));
+  const [today, setToday] = useState(() => dayFor(initial.profile));
   const [pickedDay, setPickedDay] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1723,9 +1917,13 @@ export default function App() {
     if (!saveData('galley', galley)) setSaveFailed(true);
   }, [galley]);
 
+  useEffect(() => {
+    if (!saveData('photos', photos)) setSaveFailed(true);
+  }, [photos]);
+
   // Move on to the next day if the app is left open or brought back from the background.
   useEffect(() => {
-    const refresh = () => setToday(currentDay(profile.shiftStart, profile.shiftHours));
+    const refresh = () => setToday(dayFor(profile));
     refresh();
     const timer = window.setInterval(refresh, 60000);
     document.addEventListener('visibilitychange', refresh);
@@ -1733,7 +1931,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [profile.shiftStart, profile.shiftHours]);
+  }, [profile.planType, profile.shiftStart, profile.shiftHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targets = useMemo(() => calcTargets(profile), [profile]);
   const schedule = useMemo(() => buildSchedule(profile), [profile]);
@@ -1750,6 +1948,7 @@ export default function App() {
     setProfile({ ...d.profile, ready: true });
     setWorkouts(d.workouts);
     setGalley(d.galley);
+    setPhotos(d.photos);
     setPickedDay(null);
     setHome(false);
   };
@@ -1759,7 +1958,7 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const book: BookletProps = { profile, targets, schedule, volume, dated };
+  const book: BookletProps = { profile, targets, schedule, volume, dated, personal: true };
 
   if (!profile.ready || home) {
     return started && !profile.ready ? (
@@ -1830,7 +2029,10 @@ export default function App() {
           {tab === 'today' && finished && !pickedDay && (
             <div className="mx-auto mb-4 max-w-2xl rounded border border-amber p-4">
               <p className="mb-3 text-lg font-semibold">You have finished your 70 days: {done.size} workouts done.</p>
-              <Button kind="main" onClick={() => patch({ startDate: today })}>
+              <Button kind="main" onClick={() => {
+                patch({ startDate: today });
+                setPhotos(nextBlockPhotos(photos));
+              }}>
                 Start another 70 days
               </Button>
             </div>
@@ -1839,6 +2041,13 @@ export default function App() {
             <p className="mx-auto mb-4 max-w-2xl text-amber">Your plan starts on {schedule[0].weekday} {formatDate(schedule[0].iso)}. This is day 1.</p>
           )}
 
+          {tab === 'today' && !pickedDay && (
+            <PhotoPrompt
+              photos={photos}
+              onChange={setPhotos}
+              when={today >= schedule[69].iso ? 'finish' : today <= schedule[6].iso ? 'start' : null}
+            />
+          )}
           {tab === 'today' && (
             <TodayTab
               key={`${openDay.iso}-${openDay.session}-${openDay.gym}`}
@@ -1870,7 +2079,7 @@ export default function App() {
               }}
             />
           )}
-          {tab === 'settings' && <SettingsTab profile={profile} patch={patch} targets={targets} data={{ profile, workouts, galley }} restore={restore} />}
+          {tab === 'settings' && <SettingsTab profile={profile} patch={patch} data={{ profile, workouts, galley, photos }} restore={restore} setPhotos={setPhotos} onBooklet={() => show('booklet')} />}
           {tab === 'booklet' && <BookletTab book={book} setVolume={setVolume} setDated={setDated} onBack={() => show('plan')} />}
         </main>
       </div>

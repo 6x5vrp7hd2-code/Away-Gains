@@ -23,8 +23,10 @@ export interface BodyPartExercise {
  * chest and biceps, shoulders and triceps, back, legs, core.
  * Each opens with one main compound lift, then 2 or 3 exercises per body part
  * picked from a pool that moves on every time the workout comes round.
+ * People at home who train three days a week or fewer get the full-body workout instead,
+ * so every muscle group is still trained each week.
  */
-export type SessionId = 'chest_biceps' | 'shoulders_triceps' | 'back' | 'legs' | 'core';
+export type SessionId = 'chest_biceps' | 'shoulders_triceps' | 'back' | 'legs' | 'core' | 'full_body';
 
 export interface WorkoutTemplate {
   id: SessionId;
@@ -163,6 +165,10 @@ const CORE: BodyPartExercise[] = [
   ex('Core and grip', '3 × 40 sec', '60 sec', 'Heavy bells, tall posture, short steps.', [['kettlebells', "Kettlebell Farmer's Carry"], ['dumbbells', "Dumbbell Farmer's Carry"], ['any', 'Plank']])
 ];
 
+/** Leg work for full-body days: leaves out calves and leg extensions, so a hinge or a single-leg move always comes up. */
+const FULL_LEGS = LEGS.filter((l) => l.muscleGroup !== 'Calves' && l.muscleGroup !== 'Quads');
+const FULL_MAINS = [SQUAT, BENCH, PULLDOWN, HACK, PRESS, PULLUP];
+
 const mk = (id: SessionId, title: string, focus: string, main: (r: number) => BodyPartExercise, groups: { pool: BodyPartExercise[]; count: number }[]): WorkoutTemplate => ({
   id,
   title,
@@ -183,10 +189,17 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
   ]),
   mk('back', 'Back', 'Lat pulldown or pull-ups first, then rows and back work', (r) => (r % 2 ? PULLUP : PULLDOWN), [{ pool: BACK, count: 3 }]),
   mk('legs', 'Legs', 'Squat first, then hamstrings, glutes, single leg and calves', (r) => (r % 2 ? HACK : SQUAT), [{ pool: LEGS, count: 4 }]),
-  mk('core', 'Core', 'Kettlebell swings first, then plank, crunches and core work', () => SWINGS, [{ pool: CORE, count: 4 }])
+  mk('core', 'Core', 'Kettlebell swings first, then plank, crunches and core work', () => SWINGS, [{ pool: CORE, count: 4 }]),
+  mk('full_body', 'Full body', 'One big lift first, then legs, chest, back, shoulders and core', (r) => FULL_MAINS[r % 6], [
+    { pool: FULL_LEGS, count: 1 },
+    { pool: CHEST, count: 1 },
+    { pool: BACK, count: 1 },
+    { pool: SHOULDERS, count: 1 },
+    { pool: CORE, count: 1 }
+  ])
 ];
 
-/* ---------------- 5am kettlebell circuits ---------------- */
+/* ---------------- Kettlebell circuits ---------------- */
 
 /** Five movement families, five options each. Circuit n takes one from each family, so every circuit is different. */
 export const KB_FAMILIES: string[][] = [

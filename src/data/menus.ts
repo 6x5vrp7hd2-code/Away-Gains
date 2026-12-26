@@ -137,7 +137,7 @@ export const RECIPES: Record<MenuId, Partial<Record<MealSlot, string[]>>> = {
   A: {
     Breakfast: ['Mix the oats and milk in a bowl.', 'Microwave for 2 to 3 minutes, stirring halfway.', 'Let it cool for a minute, stir in the whey, then top with the berries.'],
     Break: ['Eat the yogurt pouch and the apple. Nothing to cook.'],
-    Lunch: ['Batch cook: bake the chicken at 200°C for 20 to 25 minutes, until no pink is left inside.', 'Cook the rice and steam or microwave the veg.', 'Portion into tubs with the oil drizzled over. Keeps 3 days in the fridge.'],
+    Lunch: ['Batch cook: bake the chicken at 200°C for 20 to 25 minutes, until no pink is left inside.', 'Cook the rice and steam or microwave the veg.', 'Portion into tubs with the oil drizzled over. Chill within 1 to 2 hours. Eat chilled rice within 24 hours, and freeze the rest.'],
     Snack: ['Spread the peanut butter on the rice cakes. Eat with the banana.'],
     Dinner: ['Brown the mince in a non-stick pan for 8 to 10 minutes and season.', 'Boil the baby potatoes for 15 to 20 minutes.', 'Steam the greens for 4 minutes and serve together.'],
     Evening: ['Stir the whey into the yogurt until smooth. Sprinkle the granola on top.']
@@ -145,7 +145,7 @@ export const RECIPES: Record<MenuId, Partial<Record<MealSlot, string[]>>> = {
   B: {
     Breakfast: ['Whisk the eggs and egg whites.', 'Scramble in a non-stick pan over a low heat for 3 to 4 minutes.', 'Serve on the toast with the banana on the side.'],
     Break: ['Spoon the yogurt into a tub and top with the berries.'],
-    Lunch: ['Brown the mince, add the chopped tomatoes and chilli spices.', 'Simmer for 15 minutes until thick.', 'Serve with the rice and greens. Batch cook 3 days at once.'],
+    Lunch: ['Brown the mince, add the chopped tomatoes and chilli spices.', 'Simmer for 15 minutes until thick.', 'Serve with the rice and greens. If you batch cook, eat chilled rice within 24 hours and freeze the rest.'],
     Snack: ['Eat the yogurt pouch, the apple and the almonds.'],
     Dinner: ['Cut the sweet potato into wedges and roast at 200°C for 30 minutes.', 'Bake the chicken alongside for 20 to 25 minutes.', 'Steam the veg and drizzle the oil over before serving.'],
     Evening: ['Mix the whey into the yogurt. Top with the berries and eat with the rice cakes.']
@@ -153,7 +153,7 @@ export const RECIPES: Record<MenuId, Partial<Record<MealSlot, string[]>>> = {
   C: {
     Breakfast: ['Stir the whey into the yogurt.', 'Top with the granola and chopped apple.'],
     Break: ['Eat the banana and the almonds.'],
-    Lunch: ['Cook the pasta for 10 to 12 minutes.', 'Brown the turkey mince, then add the passata and spinach and simmer for 5 minutes.', 'Stir through the pasta. Batch cook 3 days at once.'],
+    Lunch: ['Cook the pasta for 10 to 12 minutes.', 'Brown the turkey mince, then add the passata and spinach and simmer for 5 minutes.', 'Stir through the pasta. If you batch cook, chill it, eat within 2 days and freeze the rest.'],
     Snack: ['Mix the tuna with the mayo and make a sandwich with the bread.'],
     Dinner: ['Bake the salmon at 200°C for 12 to 15 minutes.', 'Cook the rice and steam the asparagus or peas for 4 minutes.'],
     Evening: ['Mix the oats and whey with water or milk into a thick porridge. Microwave for 90 seconds.']

@@ -9,10 +9,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Away Gains: Training and Meals for Rotational Workers',
+        name: 'Away Gains: 70-Day Training and Meals',
         short_name: 'Away Gains',
         description:
-          'Adaptive 10-week training, macro calculator and printable gym logbook for rotational and shift workers',
+          'Adaptive 10-week training, macro calculator and printable gym logbook for shift workers and for training at home',
         lang: 'en-GB',
         start_url: '/',
         theme_color: '#080808',

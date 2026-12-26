@@ -10,16 +10,17 @@ import { BookletPage } from './Booklet';
 import { LogoMark, Wordmark } from './Logo';
 import { HEALTH_NOTE } from '../data/menus';
 import { ROTATIONS, ROTATION_KEYS, buildSchedule, calcTargets, makeDefaultProfile } from '../lib/engine';
-import type { RotationType } from '../lib/engine';
+import type { RotationType, UserProfile } from '../lib/engine';
 
 /** The front page. The rota preview and the logbook cover are drawn by the app itself. */
 export function Welcome({ onStart, importer, ready }: { onStart: () => void; importer: ReactNode; ready: boolean }) {
-  const [rotation, setRotation] = useState<RotationType>('11/3');
+  const [rotation, setRotation] = useState<RotationType | 'home'>('11/3');
+  const home = rotation === 'home';
   const base = useMemo(makeDefaultProfile, []);
-  const profile = useMemo(() => ({ ...base, rotation }), [base, rotation]);
+  const profile = useMemo<UserProfile>(() => (rotation === 'home' ? { ...base, planType: 'home' } : { ...base, rotation }), [base, rotation]);
   const schedule = useMemo(() => buildSchedule(profile), [profile]);
   const targets = useMemo(() => calcTargets(profile), [profile]);
-  const { on, off } = ROTATIONS[rotation];
+  const { on, off } = ROTATIONS[profile.rotation];
   const sessions = schedule.filter((d) => d.session).length;
 
   const start = (
@@ -42,7 +43,7 @@ export function Welcome({ onStart, importer, ready }: { onStart: () => void; imp
         </header>
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pb-7 pt-5 sm:px-8 md:justify-center md:pb-24 md:pt-0">
           <h1 className="display max-w-[9ch] text-[3.1rem] sm:text-6xl lg:text-[4.7rem]">Work away. Stay strong.</h1>
-          <p className="mt-5 max-w-sm text-lg text-white/80 lg:text-xl">Training, food and a 70-day plan built around your rota.</p>
+          <p className="mt-5 max-w-sm text-lg text-white/80 lg:text-xl">Training, food and a 70-day plan built around your rota, or your week at home.</p>
           <div className="mt-auto md:mt-9">{start}</div>
         </div>
       </section>
@@ -61,7 +62,7 @@ export function Welcome({ onStart, importer, ready }: { onStart: () => void; imp
       <section className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-32">
         <h2 className="display text-4xl lg:text-6xl">What is your rota?</h2>
         <div role="group" aria-label="Try a rota" className="mt-8 flex flex-wrap gap-x-7 gap-y-2 border-b border-rail">
-          {ROTATION_KEYS.map((r) => (
+          {[...ROTATION_KEYS, 'home' as const].map((r) => (
             <button
               key={r}
               type="button"
@@ -69,17 +70,25 @@ export function Welcome({ onStart, importer, ready }: { onStart: () => void; imp
               onClick={() => setRotation(r)}
               className={`-mb-px min-h-[48px] border-b-2 text-xl font-semibold ${r === rotation ? 'border-amber text-white' : 'border-transparent text-dim hover:text-white'}`}
             >
-              {r}
+              {r === 'home' ? 'At home' : r}
             </button>
           ))}
         </div>
-        <div className="mt-8 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1" role="img" aria-label={`First six weeks of a ${rotation} rota`}>
+        <div className="mt-8 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1" role="img" aria-label={home ? 'First six weeks of a four-day home plan' : `First six weeks of a ${rotation} rota`}>
           {schedule.slice(0, 42).map((d) => (
-            <span key={d.day} className={`h-12 sm:h-16 ${d.session ? (d.type === 'shift' ? 'bg-amber' : 'bg-steel') : d.type === 'shift' ? 'bg-amber/20' : 'bg-raised'}`} />
+            <span key={d.day} className={`h-12 sm:h-16 ${d.session ? (d.type === 'shift' || home ? 'bg-amber' : 'bg-steel') : d.type === 'shift' ? 'bg-amber/20' : 'bg-raised'}`} />
           ))}
         </div>
         <p className="mt-5 max-w-xl text-dim">
-          {on} days on and {off} off gives you <span className="text-white">{sessions} workouts in 70 days</span>. Solid blocks are workouts. Amber is at work, grey is at home.
+          {home ? (
+            <>
+              Not working away? Pick your own days. Four a week gives you <span className="text-white">{sessions} workouts in 70 days</span>, in a gym or with what you have at home.
+            </>
+          ) : (
+            <>
+              {on} days on and {off} off gives you <span className="text-white">{sessions} workouts in 70 days</span>. Solid blocks are workouts. Amber is at work, grey is at home.
+            </>
+          )}
         </p>
       </section>
 

@@ -12,8 +12,20 @@ export type RotationType = '11/3' | '10/4' | '17/4' | '3/1' | '14/14' | '21/7';
 export type GoalType = 'recomp' | 'fat_loss' | 'lean_bulk';
 export type CateringMode = 'self_catered' | 'employer_catered';
 export type MenuChoice = 'rotate' | 'A' | 'B' | 'C';
+/** away = works a rotation. home = lives at home and trains on the same days every week. */
+export type PlanType = 'away' | 'home';
 
 export interface UserProfile {
+  /** Printed on the logbook cover. Can be empty. */
+  name: string;
+  planType: PlanType;
+  /** Home plan: the weekdays to train on, 0 = Monday. */
+  trainDays: number[];
+  /** Home plan: HH:MM. */
+  wakeTime: string;
+  trainTime: string;
+  /** Two 30-minute kettlebell circuits a week, where there are kettlebells. */
+  kbCircuits: boolean;
   cateringMode: CateringMode;
   weightKg: number;
   heightCm: number;
@@ -114,6 +126,12 @@ export const thisMonday = (): string => mondayOf(localIso(new Date()));
 export const todayIso = (): string => localIso(new Date());
 
 export const makeDefaultProfile = (): UserProfile => ({
+  name: '',
+  planType: 'away',
+  trainDays: [0, 1, 3, 4],
+  wakeTime: '07:00',
+  trainTime: '17:30',
+  kbCircuits: true,
   cateringMode: 'self_catered',
   weightKg: 90,
   heightCm: 183,
@@ -155,6 +173,23 @@ export interface Targets {
   extraSteps: number;
 }
 
+export const isHome = (p: Pick<UserProfile, 'planType'>): boolean => p.planType === 'home';
+/** What the plan is built around, for headings: "11/3 rota" or "4 days a week at home". */
+export const planLabel = (p: Pick<UserProfile, 'planType' | 'trainDays' | 'rotation'>): string =>
+  isHome(p) ? `${p.trainDays.length} days a week` : `${p.rotation} rota`;
+
+/**
+ * Home plan circuits go on days without a workout, and always leave at least one full rest day a week.
+ * Five training days leave room for one circuit, six for none.
+ */
+export const homeCircuitDays = (trainDays: number[]): number[] => {
+  const rest = [0, 1, 2, 3, 4, 5, 6].filter((d) => !trainDays.includes(d));
+  return rest.slice(0, Math.min(2, rest.length - 1));
+};
+
+const circuitsAt = (p: Pick<UserProfile, 'kbCircuits' | 'workEquipment' | 'homeEquipment'>, block: 'shift' | 'leave'): boolean =>
+  p.kbCircuits && (block === 'shift' ? p.workEquipment : p.homeEquipment).includes('kettlebells');
+
 /** Share of days in the shift or leave block that have a lifting session. */
 export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining'>, block: 'shift' | 'leave'): number {
   const { on, off } = ROTATIONS[p.rotation];
@@ -173,16 +208,21 @@ export function trainingShare(p: Pick<UserProfile, 'rotation' | 'leaveTraining'>
  */
 export function calcTargets(p: UserProfile): Targets {
   const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'male' ? 5 : -161);
-  const energy = (steps: number, block: 'shift' | 'leave') =>
-    bmr * 1.25 + steps * 0.00048 * p.weightKg + 2.5 * p.weightKg * trainingShare(p, block) + p.weightKg;
+  const home = isHome(p);
+  const energy = (steps: number, block: 'shift' | 'leave') => {
+    const lifting = home ? p.trainDays.length / 7 : trainingShare(p, block);
+    // Two circuits a week cost about 1 kcal per kg a day.
+    const circuits = !circuitsAt(p, block) ? 0 : home ? homeCircuitDays(p.trainDays).length / 2 : 1;
+    return bmr * 1.25 + steps * 0.00048 * p.weightKg + (2.5 * lifting + circuits) * p.weightKg;
+  };
   const applyGoal = (tdee: number, surplus: number): number => {
     if (p.goal === 'lean_bulk') return tdee + surplus;
     return p.goal === 'fat_loss' ? tdee - Math.min(580, tdee * 0.25) : tdee - Math.min(400, tdee * 0.2);
   };
 
   const minKcal = p.sex === 'male' ? 1500 : 1200;
-  const rawWork = Math.round(applyGoal(energy(p.workSteps, 'shift'), 250));
-  const rawHome = Math.round(applyGoal(energy(p.homeSteps, 'leave'), 200));
+  const rawWork = Math.round(applyGoal(home ? energy(p.homeSteps, 'leave') : energy(p.workSteps, 'shift'), 250));
+  const rawHome = Math.round(applyGoal(energy(p.homeSteps, 'leave'), home ? 250 : 200));
 
   // Protein and fat stop rising above a BMI of 30, because extra body fat does not need extra protein.
   const refKg = Math.min(p.weightKg, 30 * (p.heightCm / 100) ** 2);
@@ -200,7 +240,7 @@ export function calcTargets(p: UserProfile): Targets {
     home: build(rawHome),
     floored: rawWork < minKcal || rawHome < minKcal,
     minKcal,
-    extraSteps: p.workSteps < 7500 ? Math.max(2500, 8500 - p.workSteps) : 0
+    extraSteps: !home && p.workSteps < 7500 ? Math.max(2500, 8500 - p.workSteps) : 0
   };
 }
 
@@ -208,16 +248,17 @@ export function calcTargets(p: UserProfile): Targets {
 /* 70-day schedule                                                     */
 /* ------------------------------------------------------------------ */
 
-export const SESSION_CODE: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core' };
+export const SESSION_CODE: Record<SessionId, string> = { chest_biceps: 'Chest', shoulders_triceps: 'Delts', back: 'Back', legs: 'Legs', core: 'Core', full_body: 'Full' };
 export const SESSION_SHORT: Record<SessionId, string> = {
   chest_biceps: 'Chest and biceps',
   shoulders_triceps: 'Shoulders and triceps',
   back: 'Back',
   legs: 'Legs',
-  core: 'Core'
+  core: 'Core',
+  full_body: 'Full body'
 };
 const SESSION_ORDER: SessionId[] = ['chest_biceps', 'legs', 'shoulders_triceps', 'back', 'core'];
-/** Log key for the 5am kettlebell circuit. */
+/** Log key for the kettlebell circuit. */
 export const KB_LOG = 'kb_am' as const;
 export type LogKey = SessionId | typeof KB_LOG;
 
@@ -237,8 +278,36 @@ export interface DayPlan {
   gym: 'work' | 'home';
   /** How many times this workout has come round before (0 = first). Picks the exercise variations. */
   round: number;
-  /** Number of the 5am kettlebell circuit on this day, or null. Two a week. */
+  /** Number of the kettlebell circuit on this day, or null. Up to two a week, only where there are kettlebells. */
   kb: number | null;
+}
+
+/** Same weekdays every week. Three days or fewer are full-body workouts; four or more use the five-way split. */
+function homeSchedule(p: UserProfile): DayPlan[] {
+  const full = p.trainDays.length <= 3;
+  const circuits = circuitsAt(p, 'leave') ? homeCircuitDays(p.trainDays) : [];
+  let count = 0;
+  let kb = 0;
+  return Array.from({ length: 70 }, (_, i): DayPlan => {
+    const iso = addDays(p.startDate, i);
+    const wd = weekdayIndex(iso);
+    const trains = p.trainDays.includes(wd);
+    const day: DayPlan = {
+      day: i + 1,
+      week: Math.floor(i / 7) + 1,
+      iso,
+      weekday: WEEKDAYS[wd],
+      type: 'leave',
+      blockDay: i + 1,
+      session: trains ? (full ? 'full_body' : SESSION_ORDER[count % 5]) : null,
+      round: full ? count : Math.floor(count / 5),
+      kb: circuits.includes(wd) ? kb++ : null,
+      express: false,
+      gym: 'home'
+    };
+    if (trains) count++;
+    return day;
+  });
 }
 
 /**
@@ -253,9 +322,8 @@ const trainsOn = (pos: number, on: number, off: number, leaveTraining: boolean):
   return leaveTraining && off >= 7 && leavePos >= 2 && leavePos < off - 1 && (leavePos - 2) % 3 !== 2;
 };
 
-export function buildSchedule(
-  p: Pick<UserProfile, 'rotation' | 'startDate' | 'firstShift' | 'leaveTraining'>
-): DayPlan[] {
+export function buildSchedule(p: UserProfile): DayPlan[] {
+  if (isHome(p)) return homeSchedule(p);
   const { on, off } = ROTATIONS[p.rotation];
   const cycle = on + off;
   const days: DayPlan[] = [];
@@ -276,7 +344,7 @@ export function buildSchedule(
       blockDay: onShift ? pos + 1 : leavePos + 1,
       session: trains ? SESSION_ORDER[count % 5] : null,
       round: Math.floor(count / 5),
-      kb: i % 7 === 1 || i % 7 === 4 ? Math.floor(i / 7) * 2 + (i % 7 === 1 ? 0 : 1) : null,
+      kb: (i % 7 === 1 || i % 7 === 4) && circuitsAt(p, onShift ? 'shift' : 'leave') ? Math.floor(i / 7) * 2 + (i % 7 === 1 ? 0 : 1) : null,
       express: trains && onShift && pos === on - 1,
       gym: onShift ? 'work' : 'home'
     });
@@ -438,6 +506,7 @@ export const menuForWeek = (choice: MenuChoice, week: number): 'A' | 'B' | 'C' =
   choice === 'rotate' ? MENU_CYCLE[(week - 1) % 3] : choice;
 
 export function menuForDay(p: UserProfile, t: Targets, day: DayPlan): ScaledMenu {
+  if (isHome(p)) return scaleMenu(menuForWeek(p.menu, day.week), t.home);
   return day.type === 'leave' ? scaleMenu('leave', t.home) : scaleMenu(menuForWeek(p.menu, day.week), t.work);
 }
 
@@ -464,6 +533,7 @@ type DayKind = Pick<DayPlan, 'type' | 'express'> & { kb?: number | null };
  * Aims for 8.5 hours in bed; long shifts with an evening workout can squeeze that.
  */
 function dayMinutes(p: UserProfile, day: DayKind) {
+  if (isHome(p)) return homeMinutes(p, day);
   const m = baseMinutes(p, day);
   if (day.kb == null) return { ...m, kb: null as number | null };
   // Day workers: 05:00, or 40 minutes before breakfast if that is earlier. Night workers: first thing after waking.
@@ -471,6 +541,31 @@ function dayMinutes(p: UserProfile, day: DayKind) {
   const wake = Math.min(m.wake, kb - 15);
   const bed = Math.max(wake + 930, m.Evening + 30);
   return { ...m, wake, bed, kb };
+}
+
+/**
+ * Home plan. Meals are spread from waking. Whichever main meal the workout runs into moves to just after it,
+ * so you never eat a full meal and train straight away.
+ */
+function homeMinutes(p: UserProfile, day: DayKind) {
+  const wake = toMinutes(p.wakeTime);
+  let gym = toMinutes(p.trainTime);
+  if (gym < wake) gym += 1440;
+  gym = Math.min(Math.max(gym, wake + 20), wake + 810);
+  const m = { wake, Breakfast: wake + 45, Break: wake + 195, Lunch: wake + 330, Snack: wake + 510, Dinner: wake + 690, Evening: wake + 840 };
+  const end = gym + 75;
+  (['Breakfast', 'Lunch', 'Dinner'] as const).forEach((slot) => {
+    if (m[slot] > gym - 75 && m[slot] < end) m[slot] = end;
+  });
+  (['Break', 'Snack', 'Evening'] as const).forEach((slot) => {
+    if (m[slot] > gym - 30 && m[slot] < end) m[slot] = slot === 'Evening' ? end + 45 : gym - 45;
+  });
+  m.Break = Math.max(m.Break, m.Breakfast + 60);
+  m.Lunch = Math.max(m.Lunch, m.Break + 60);
+  m.Snack = Math.max(m.Snack, m.Lunch + 60);
+  m.Dinner = Math.max(m.Dinner, m.Snack + 60);
+  m.Evening = Math.max(m.Evening, m.Dinner + 60);
+  return { ...m, gym, bed: Math.max(wake + 930, m.Evening + 30), kb: day.kb == null ? null : gym };
 }
 
 function baseMinutes(p: UserProfile, day: DayKind) {
@@ -548,6 +643,7 @@ export function dailyPlan(
   training: boolean,
   canteen: boolean
 ): PlanStep[] {
+  const home = isHome(p);
   const m = dayMinutes(p, day);
   const clock = (mins: number) => toClock(mins);
   const rel = (mins: number) => mins - m.wake;
@@ -578,12 +674,17 @@ export function dailyPlan(
       Evening: 'Greek yogurt, or whey in water.'
     })[slot];
 
+  // Home plan: the last meal before the workout and the first one after it.
+  const byTime = menu.meals.map((x) => x.slot).sort((a, b) => m[a] - m[b]);
+  const preSlot = [...byTime].reverse().find((x) => m[x] < m.gym && m[x] >= m.gym - 180);
+  const postSlot = byTime.find((x) => m[x] >= m.gym);
+
   menu.meals.forEach((meal) => {
-    if (meal.slot === 'Break' && day.type !== 'shift') return;
+    if (meal.slot === 'Break' && day.type !== 'shift' && !home) return;
     const at = m[meal.slot];
-    const pre = training && !day.express && meal.slot === 'Snack';
-    const post = training && ((day.type === 'shift' && meal.slot === 'Dinner') || (day.type === 'leave' && meal.slot === 'Lunch') || (day.express && meal.slot === 'Breakfast'));
-    const title = pre ? 'Pre-workout snack' : post ? `Post-workout ${meal.slot === 'Breakfast' ? 'breakfast' : 'meal'}` : MEAL_TITLE[meal.slot];
+    const pre = training && (home ? meal.slot === preSlot : !day.express && meal.slot === 'Snack');
+    const post = training && (home ? meal.slot === postSlot : (day.type === 'shift' && meal.slot === 'Dinner') || (day.type === 'leave' && meal.slot === 'Lunch') || (day.express && meal.slot === 'Breakfast'));
+    const title = home && (pre || post) ? `${MEAL_TITLE[meal.slot]} (${pre ? 'before' : 'after'} your workout)` : pre ? 'Pre-workout snack' : post ? `Post-workout ${meal.slot === 'Breakfast' ? 'breakfast' : 'meal'}` : MEAL_TITLE[meal.slot];
     const supplements: string[] = [];
     if (meal.slot === 'Breakfast') {
       supplements.push('Creatine monohydrate, 5 g, stirred into water or your drink', 'Vitamin D3, 10 micrograms (400 IU)', 'Omega-3 fish oil, about 1 g (optional, if you eat oily fish less than once a week)');
@@ -616,7 +717,7 @@ export function dailyPlan(
       moves,
       lines: [
         '30 minutes non-stop: 5 movements, 50 seconds each with 10 seconds to switch. 6 rounds.',
-        'Pick a bell you could swing 20 times. Drink water first; eat breakfast after.'
+        home ? 'Pick a bell you could swing 20 times. Drink water before and after.' : 'Pick a bell you could swing 20 times. Drink water first; eat breakfast after.'
       ]
     });
   }
@@ -636,9 +737,10 @@ export function dailyPlan(
     });
   }
 
+  const walk = home ? m.Lunch + 30 : day.type === 'shift' ? m.Evening - 60 : m.Snack + 60;
   out.push({
-    time: clock(day.type === 'shift' ? m.Evening - 60 : m.Snack + 60),
-    at: rel(day.type === 'shift' ? m.Evening - 60 : m.Snack + 60),
+    time: clock(walk),
+    at: rel(walk),
     title: 'Walk',
     kind: 'walk',
     lines: ['10 to 20 minutes of easy walking if you are short of your steps.']
@@ -721,7 +823,29 @@ export interface AppData {
   profile: UserProfile;
   workouts: WorkoutLogs;
   galley: GalleyLogs;
+  photos: Photos;
 }
+
+/** A progress photo, already shrunk to a JPEG data URL. */
+export interface ProgressPhoto {
+  src: string;
+  /** Day it was added. */
+  iso: string;
+}
+export interface Photos {
+  start: ProgressPhoto | null;
+  finish: ProgressPhoto | null;
+  /** Start photos from earlier 70-day blocks. */
+  past: ProgressPhoto[];
+  /** "Not now" was tapped on the start or finish reminder. */
+  skipStart: boolean;
+  skipFinish: boolean;
+}
+export const noPhotos = (): Photos => ({ start: null, finish: null, past: [], skipStart: false, skipFinish: false });
+
+/** Starting again: the finish photo becomes the new start photo, and the old start photo is kept. */
+export const nextBlockPhotos = (p: Photos): Photos =>
+  p.finish ? { ...noPhotos(), start: p.finish, past: p.start ? [...p.past, p.start] : p.past } : { ...p, skipFinish: false };
 
 export const emptySets = (): SetEntry[] => Array.from({ length: 10 }, () => ({ kg: '', reps: '' }));
 
@@ -760,7 +884,15 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     return valid.length ? valid : ['bands_bodyweight'];
   };
 
+  const time = (v: unknown, fallback: string): string => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : fallback);
+  const week = Array.isArray(raw.trainDays) ? [0, 1, 2, 3, 4, 5, 6].filter((n) => (raw.trainDays as unknown[]).includes(n)) : d.trainDays;
   return {
+    name: typeof raw.name === 'string' ? raw.name.slice(0, 40) : '',
+    planType: oneOf(raw.planType, ['away', 'home'] as const, d.planType),
+    trainDays: week.length >= 2 && week.length <= 6 ? week : d.trainDays,
+    wakeTime: time(raw.wakeTime, d.wakeTime),
+    trainTime: time(raw.trainTime, d.trainTime),
+    kbCircuits: flag(raw.kbCircuits, d.kbCircuits),
     cateringMode: oneOf(raw.cateringMode, ['self_catered', 'employer_catered'] as const, d.cateringMode),
     weightKg: num(raw.weightKg, LIMITS.weightKg, d.weightKg),
     heightCm: num(raw.heightCm, LIMITS.heightCm, d.heightCm),
@@ -776,8 +908,7 @@ export function sanitiseProfile(raw: unknown): UserProfile {
     startDate: isIsoDate(raw.startDate) ? raw.startDate : d.startDate,
     firstShift: isIsoDate(raw.firstShift) ? raw.firstShift : d.firstShift,
     leaveTraining: flag(raw.leaveTraining, d.leaveTraining),
-    shiftStart:
-      typeof raw.shiftStart === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.shiftStart) ? raw.shiftStart : d.shiftStart,
+    shiftStart: time(raw.shiftStart, d.shiftStart),
     shiftHours: num(raw.shiftHours, LIMITS.shiftHours, d.shiftHours),
     menu: oneOf(raw.menu, ['rotate', 'A', 'B', 'C'] as const, d.menu),
     ready: flag(raw.ready, false)
@@ -789,7 +920,7 @@ export function sanitiseWorkouts(raw: unknown): WorkoutLogs {
   if (!isDict(raw)) return out;
   Object.entries(raw).forEach(([iso, sessions]) => {
     if (!isIsoDate(iso) || !isDict(sessions)) return;
-    [...SESSION_ORDER, KB_LOG].forEach((id) => {
+    [...SESSION_ORDER, 'full_body' as const, KB_LOG].forEach((id) => {
       const log = sessions[id];
       if (!isDict(log)) return;
       const sets: Record<string, SetEntry[]> = {};
@@ -825,10 +956,24 @@ export function sanitiseGalley(raw: unknown): GalleyLogs {
   return out;
 }
 
+export function sanitisePhotos(raw: unknown): Photos {
+  if (!isDict(raw)) return noPhotos();
+  const one = (v: unknown): ProgressPhoto | null =>
+    isDict(v) && typeof v.src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v.src) && isIsoDate(v.iso) ? { src: v.src, iso: v.iso } : null;
+  return {
+    start: one(raw.start),
+    finish: one(raw.finish),
+    past: Array.isArray(raw.past) ? raw.past.map(one).filter((x): x is ProgressPhoto => x !== null) : [],
+    skipStart: raw.skipStart === true,
+    skipFinish: raw.skipFinish === true
+  };
+}
+
 const KEYS = {
   profile: 'awaygains_profile_v1',
   workouts: 'awaygains_workouts_v1',
-  galley: 'awaygains_galley_v1'
+  galley: 'awaygains_galley_v1',
+  photos: 'awaygains_photos_v1'
 } as const;
 
 const read = (key: string): unknown => {
@@ -843,7 +988,8 @@ const read = (key: string): unknown => {
 export const loadData = (): AppData => ({
   profile: sanitiseProfile(read(KEYS.profile)),
   workouts: sanitiseWorkouts(read(KEYS.workouts)),
-  galley: sanitiseGalley(read(KEYS.galley))
+  galley: sanitiseGalley(read(KEYS.galley)),
+  photos: sanitisePhotos(read(KEYS.photos))
 });
 
 /** Returns false if the browser refused to save (private mode or storage full). */
@@ -873,7 +1019,8 @@ export function parseBackup(text: string): AppData {
   return {
     profile: sanitiseProfile(raw.profile),
     workouts: sanitiseWorkouts(raw.workouts),
-    galley: sanitiseGalley(raw.galley)
+    galley: sanitiseGalley(raw.galley),
+    photos: sanitisePhotos(raw.photos)
   };
 }
 

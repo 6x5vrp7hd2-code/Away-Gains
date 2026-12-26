@@ -1,6 +1,7 @@
 # Away Gains
 
-Training, meals and a printable A5 logbook for people who work rotations (11/3, 10/4, 17/4, 3/1, 14/14, 21/7).
+Training, meals and a printable A5 logbook for people who work rotations (11/3, 10/4, 17/4, 3/1, 14/14, 21/7),
+and for people at home who train 2 to 6 days a week.
 React, TypeScript, Tailwind CSS and Vite, installable as a PWA. There is no server: all data stays in the browser.
 
 ## Run it
@@ -33,13 +34,14 @@ After the first `npm install`, commit `package-lock.json` so every deploy uses t
 | `src/lib/engine.ts` | Calorie formula, 70-day schedule, portion sizes, storage, backup, page imposition |
 | `src/data/equipmentMap.ts` | Workouts by equipment, and the mess-hall food list |
 | `src/data/menus.ts` | Food values, menus A, B, C and leave, supplements |
+| `src/components/Photos.tsx` | Before and after photos, shrunk and kept on the device |
 | `src/components/Logo.tsx` | Logo used in the app and booklet |
 | `src/components/Art.tsx` | All other SVG artwork |
 | `src/components/Booklet.tsx` | The 44 A5 pages in each volume |
 
 ## Calorie formula
 
-- Daily energy = resting energy (Mifflin-St Jeor) x 1.25, plus 0.00048 kcal per step per kg, plus 2.5 kcal per kg for each lifting session, averaged over the block.
+- Daily energy = resting energy (Mifflin-St Jeor) x 1.25, plus 0.00048 kcal per step per kg, plus 2.5 kcal per kg for each lifting session, averaged over the block, plus about 1 kcal per kg where there are two kettlebell circuits a week.
 - Deficit: 400 kcal, capped at 20% (faster fat loss: 580 kcal, capped at 25%). Muscle gain: plus 250 on shift, plus 200 on leave.
 - Protein 2.15 g per kg, fat 0.75 g per kg, carbs fill the rest. Body weight counts up to a BMI of 30.
 - Never below 1,500 kcal (men) or 1,200 kcal (women).
