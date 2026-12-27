@@ -1,10 +1,10 @@
 /** Progress: totals, strength, benchmarks, muscles, body and past workouts. */
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LIMITS, MEASURES, SESSION_SHORT, daysBetween, formatDate } from '../lib/engine';
+import { LIMITS, MEASURES, SESSION_SHORT, addDays, daysBetween, formatDate } from '../lib/engine';
 import type { BodyEntry, DayPlan, LogKey, Measure, Movement, Photos, Track, UserProfile, WorkoutLogs } from '../lib/engine';
 import { GROUPS, GROUP_OF, exercise, isTimed } from '../lib/library';
-import { best, bestSingle, byWeek, doneNames, isLogged, lastTrained, milestone, muscleSets, pastWorkouts, plannedSets, totals, visits } from '../lib/tracking';
+import { best, bestSingle, byWeek, doneNames, isLogged, lastTrained, milestone, muscleSets, pastWorkouts, plannedSets, started, totals, visits } from '../lib/tracking';
 import type { Mark } from '../lib/tracking';
 import { muscleFilm } from '../lib/moves';
 import type { Muscle } from '../lib/rig';
@@ -13,7 +13,9 @@ import { LineChart, WeekBars } from './Charts';
 import { ProgressChart } from './Dashboard';
 import { MedalWall } from './Medals';
 import { ExerciseSheet } from './Library';
-import { Player } from './MoveDemo';
+import { MuscleFigure } from './MoveDemo';
+import { SetTargets } from './Records';
+import { Icon } from './Art';
 import { PhotosPanel } from './Photos';
 import { Button, Choice, Still, cleanLong, num, setText } from './ui';
 
@@ -157,7 +159,6 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
   const [bar, setBar] = useState<'workouts' | 'sets' | 'kg'>('workouts');
   const [lift, setLift] = useState('');
   const [sheet, setSheet] = useState('');
-  const [back, setBack] = useState(false);
   const [allBest, setAllBest] = useState(false);
   const [all, setAll] = useState(false);
   const weeks = useMemo(() => byWeek(workouts, start), [workouts, start]);
@@ -167,10 +168,12 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
   const done = useMemo(() => muscleSets(workouts, inWeek), [workouts, week, start]); // eslint-disable-line react-hooks/exhaustive-deps
   const plan = useMemo(() => plannedSets(schedule.filter((d) => d.week === week + 1), movesOn), [schedule, week, movesOn]);
   const since = useMemo(() => lastTrained(workouts, today), [workouts, today]);
-  const [map, setMap] = useState<'week' | 'fresh'>('week');
   const fresh = (g: (typeof GROUPS)[number]) => (since[g] ?? 99) >= 2;
-  const lit = (Object.keys(GROUP_OF) as Muscle[]).filter((m) => (map === 'week' ? done[GROUP_OF[m]] > 0 : fresh(GROUP_OF[m])));
-  const film = useMemo(() => muscleFilm(lit), [lit.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Bright on the day it was trained, fading until it is ready again.
+  const tired = Object.fromEntries((Object.keys(GROUP_OF) as Muscle[]).map((m) => [m, [1, 0.3][since[GROUP_OF[m]] ?? 9] ?? 0]));
+  const figure = useMemo(() => muscleFilm([]), []);
+  const lastDay = Object.keys(workouts).filter((d) => d <= today && Object.values(workouts[d]).some(started)).sort().pop();
+  const rested = lastDay ? daysBetween(lastDay, today) : null;
   const past = useMemo(() => pastWorkouts(workouts), [workouts]);
   const chosen = names.includes(lift) ? lift : names.find((n) => mains.includes(n)) ?? names[0];
   const list = chosen ? visits(workouts, chosen) : [];
@@ -186,7 +189,7 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
         <h1 className="display text-4xl sm:text-5xl">Progress</h1>
         <p className="mt-2 text-dim">Week {week + 1} of 10</p>
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-          {[[`${now.workouts} of ${planned}`, 'sessions this week'], [num(now.sets), 'sets this week'], [num(now.kg), 'kg this week']].map(([v, k]) => (
+          {[[`${now.workouts} of ${planned}`, 'sessions this week'], [num(now.sets), `set${now.sets === 1 ? '' : 's'} this week`], [num(now.kg), 'kg this week']].map(([v, k]) => (
             <div key={k} className="card flex flex-col-reverse px-1 py-3"><dt className="text-sm leading-tight text-dim">{k}</dt><dd className="display text-2xl">{v}</dd></div>
           ))}
         </dl>
@@ -261,37 +264,31 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
       )}
       </>)}
       {part === 'muscles' && (<>
-      <Section title="Muscles">
-        <div className="card p-4">
-          <div className="mb-3"><Choice<'week' | 'fresh'> label="Muscle map" value={map} options={[{ id: 'week', label: 'Trained this week' }, { id: 'fresh', label: 'Fresh now' }]} onChange={setMap} /></div>
-          <p className="text-sm text-dim">{map === 'week' ? 'Amber muscles have been trained this week.' : 'Amber muscles have had at least two days’ rest and are ready to train.'}</p>
-          <div className="mx-auto max-w-sm">
-            <Player key={lit.join()} film={film} label={map === 'week' ? `Trained this week: ${GROUPS.filter((g) => done[g] > 0).join(', ') || 'nothing yet'}` : `Fresh now: ${GROUPS.filter(fresh).join(', ') || 'none'}`} face={back ? 180 : 0} className="w-full" />
-            <div className="flex justify-center"><Choice<string> label="View" value={back ? 'back' : 'front'} options={[{ id: 'front', label: 'Front' }, { id: 'back', label: 'Back' }]} onChange={(v) => setBack(v === 'back')} /></div>
-          </div>
-          {map === 'week' ? (
-            <>
-          <ul className="mt-5 space-y-3">
-            {GROUPS.filter((g) => plan[g] || done[g]).map((g) => (
-              <li key={g}>
-                <div className="flex justify-between text-sm"><span>{g}</span><span className="tabular-nums">{num(done[g])} of {num(plan[g])}</span></div>
-                <div className="mt-1 h-2 rounded-full bg-rail"><div className="h-2 rounded-full bg-amber" style={{ width: `${plan[g] ? Math.min(100, (done[g] / plan[g]) * 100) : 100}%` }} /></div>
-              </li>
-            ))}
+      <Section title="Recovery">
+        <div className="card overflow-hidden">
+          <dl className="grid grid-cols-2 gap-4 px-5 pt-5 text-center">
+            <div className="flex flex-col-reverse"><dt className="text-sm leading-tight text-dim">{rested === 1 ? 'day' : 'days'} since your last workout</dt><dd className="display text-4xl">{rested ?? '–'}</dd></div>
+            <div className="flex flex-col-reverse"><dt className="text-sm leading-tight text-dim">muscle groups ready to train</dt><dd className="display text-4xl">{GROUPS.filter(fresh).length}<span className="text-xl text-dim"> of {GROUPS.length}</span></dd></div>
+          </dl>
+          <MuscleFigure film={figure} levels={tired} label={`Recovering: ${GROUPS.filter((g) => !fresh(g)).join(', ') || 'none'}`} />
+          <ul className="flex justify-center gap-5 px-4 pb-4 pt-3 text-sm text-dim">
+            {[['#FF8A0A', 'Just trained'], ['#E8B26C', 'Recovering'], ['#8D8F94', 'Ready']].map(([c, t]) => <li key={t} className="flex items-center gap-2"><span className="h-3 w-3 rounded-full" style={{ background: c }} />{t}</li>)}
           </ul>
-          <p className="mt-4 text-sm text-dim">Sets done against the sets in your plan. A set counts as one for the main muscle and half for muscles that help. Kettlebell sets you log count too.</p>
-            </>
-          ) : (
-            <ul className="mt-5 divide-y divide-rail">
+          <details className="more border-t border-rail px-5">
+            <summary className="flex min-h-[52px] cursor-pointer items-center gap-2 font-semibold"><Icon name="right" className="chevron h-4 w-4 shrink-0" />Every muscle</summary>
+            <ul className="divide-y divide-rail pb-3">
               {GROUPS.map((g) => (
                 <li key={g} className="flex justify-between gap-4 py-2">
                   <span>{g}<span className="block text-sm text-dim">{since[g] === null ? 'Not trained yet' : since[g] === 0 ? 'Trained today' : since[g] === 1 ? 'Trained yesterday' : `Trained ${since[g]} days ago`}</span></span>
-                  <span className={`font-semibold ${fresh(g) ? 'text-amber' : 'text-dim'}`}>{fresh(g) ? 'Fresh' : 'Recovering'}</span>
+                  <span className={`font-semibold ${fresh(g) ? 'text-white' : 'text-amber'}`}>{fresh(g) ? 'Ready' : 'Recovering'}</span>
                 </li>
               ))}
             </ul>
-          )}
+          </details>
         </div>
+      </Section>
+      <Section title="Weekly set targets">
+        <div className="card p-5"><SetTargets done={done} plan={plan} dates={`${formatDate(addDays(start, week * 7))} to ${formatDate(addDays(start, week * 7 + 6))}`} /></div>
       </Section>
       </>)}
       {part === 'body' && (<>
@@ -343,7 +340,7 @@ export function ProgressTab({ part, setPart, medals, profile, workouts, schedule
         )}
       </Section>
       </>)}
-      {sheet && <ExerciseSheet name={sheet} logs={workouts} note={track.notes[sheet]} onNote={(t) => setTrack({ ...track, notes: { ...track.notes, [sheet]: t } })} onClose={() => setSheet('')} />}
+      {sheet && <ExerciseSheet name={sheet} logs={workouts} note={track.notes[sheet]} open="stats" onNote={(t) => setTrack({ ...track, notes: { ...track.notes, [sheet]: t } })} onClose={() => setSheet('')} />}
     </div>
   );
 }

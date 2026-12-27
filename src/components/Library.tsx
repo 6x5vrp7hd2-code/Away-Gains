@@ -5,74 +5,142 @@ import { formatDate } from '../lib/engine';
 import type { Routine, RoutineMove, SetEntry, WorkoutLogs } from '../lib/engine';
 import { GROUPS, LIBRARY, NEED_TEXT, canDo, exercise, isTimed, swapsFor } from '../lib/library';
 import type { Exercise, Group } from '../lib/library';
+import { moveFor } from '../lib/moves';
+import type { Muscle } from '../lib/rig';
 import { best, bestSingle, visits } from '../lib/tracking';
 import { Icon } from './Art';
 import { LineChart } from './Charts';
 import { MoveDemo, stepsFor } from './MoveDemo';
+import { Cup } from './Records';
 import { Button, Choice, Sheet, Still, setText } from './ui';
 
 const about = (x: Exercise) => `${x.groups[0]} · ${NEED_TEXT[x.need]}`;
 
-/** Video, steps, records and history of one exercise. */
-export function ExerciseSheet({ name, logs, note, onNote, onSwap, onClose }: { name: string; logs: WorkoutLogs; note?: string; onNote: (text: string) => void; onSwap?: () => void; onClose: () => void }) {
+const PART: Record<Muscle, string> = {
+  chest: 'Chest', delts: 'Front and side shoulders', reardelts: 'Rear shoulders', biceps: 'Biceps', triceps: 'Triceps', forearms: 'Forearms and grip', lats: 'Lats', traps: 'Traps and upper back',
+  lowback: 'Lower back', abs: 'Abs', obliques: 'Obliques', glutes: 'Glutes', quads: 'Quads', hams: 'Hamstrings', calves: 'Calves'
+};
+type Page = 'how' | 'muscles' | 'kit' | 'stats';
+const PAGES: [Page, string][] = [['how', 'How to'], ['muscles', 'Muscles'], ['kit', 'Equipment'], ['stats', 'Progress']];
+type Stat = 'heavy' | 'single' | 'reps' | 'volume';
+
+/** Video, steps, muscles, equipment and progress of one exercise. */
+export function ExerciseSheet({ name, logs, note, onNote, onSwap, onClose, open = 'how' }: { name: string; logs: WorkoutLogs; note?: string; onNote: (text: string) => void; onSwap?: () => void; onClose: () => void; open?: Page }) {
   const x = exercise(name);
+  const move = moveFor(name);
+  const [page, setPage] = useState<Page>(open);
+  const [view, setView] = useState(open === 'muscles' ? 2 : 0);
   const list = useMemo(() => visits(logs, name), [logs, name]);
   const b = best(list);
   const timed = isTimed(x?.setsReps ?? '');
-  const singles = list.map((v) => ({ iso: v.iso, y: Math.max(...v.sets.map(bestSingle)) })).filter((p) => p.y > 0);
-  const tops = list.map((v) => ({ iso: v.iso, y: Math.max(...v.sets.map((s) => Number(s.reps) || 0)) }));
   const steps = stepsFor(name);
+  // The first pose is where the movement starts and ends, so its cue comes last.
+  const poses = move?.poses ?? [];
+  const cues = [...new Set([...poses.slice(1), ...poses.slice(0, 1)].map((p) => p.c).filter((c): c is string => Boolean(c)))];
+  const line = (f: (s: SetEntry[]) => number) => list.map((v) => ({ iso: v.iso, y: Math.round(f(v.sets) * 10) / 10 })).filter((p) => p.y > 0);
+  const kg = (s: SetEntry) => Number(s.kg) || 0;
+  const reps = (s: SetEntry) => Number(s.reps) || 0;
+  const stats: { id: Stat; label: string; unit: string; points: { iso: string; y: number }[] }[] = [
+    { id: 'heavy' as Stat, label: 'Heaviest weight', unit: 'kg', points: line((s) => Math.max(...s.map(kg))) },
+    { id: 'single' as Stat, label: 'Best single', unit: 'kg', points: line((s) => Math.max(...s.map(bestSingle))) },
+    { id: 'reps' as Stat, label: timed ? 'Longest set' : 'Most reps', unit: timed ? 'sec' : 'reps', points: line((s) => Math.max(...s.map(reps))) },
+    { id: 'volume' as Stat, label: 'Total lifted', unit: 'kg', points: line((s) => s.reduce((n, q) => n + kg(q) * reps(q), 0)) }
+  ].filter((q) => q.points.length);
+  const [stat, setStat] = useState<Stat>('heavy');
+  const shown = stats.find((q) => q.id === stat) ?? stats[0];
   const cells: [string, string, string][] = [
     ...(b.heavy ? ([['Heaviest set', setText(b.heavy.set, timed), formatDate(b.heavy.iso)]] as [string, string, string][]) : []),
     ...(b.single ? ([['Estimated best single lift', `${Math.round(b.single.kg)} kg`, formatDate(b.single.iso)]] as [string, string, string][]) : []),
     ...(b.reps ? ([[timed ? 'Longest set' : 'Most reps', `${b.reps.n}${timed ? ' sec' : ''}`, formatDate(b.reps.iso)]] as [string, string, string][]) : [])
   ];
+  const [first, ...others] = move?.m ?? [];
+  const padded = move?.set?.boxes?.some((q) => q.tone === 3);
+  const bare = useMemo(() => (x && x.need !== 'none' ? swapsFor(name, [], []).slice(0, 3) : []), [name, x]);
   return (
-    <Sheet title={name} onClose={onClose} foot={onSwap && <button type="button" onClick={onSwap} className="min-h-[52px] w-full rounded bg-raised font-semibold hover:bg-rail">Swap this exercise</button>}>
-      <MoveDemo name={name} className="mx-auto w-full max-w-md" hint />
-      <h2 className="display mt-4 text-3xl">{name}</h2>
-      {x && <p className="mt-1 text-dim">{x.groups.join(', ')} · {NEED_TEXT[x.need]}</p>}
-      {steps.length > 0 ? (
-        <ol className="mt-4 list-decimal space-y-1 pl-5">{steps.map((t) => <li key={t}>{t}</li>)}</ol>
-      ) : (
-        x?.cue && <p className="mt-4">{x.cue}</p>
-      )}
-      <label className="mt-6 block">
-        <span className="mb-1 block font-semibold">Your note</span>
-        <textarea rows={2} maxLength={300} defaultValue={note ?? ''} placeholder="Seat height, grip, anything to remember" onBlur={(e: { target: { value: string } }) => onNote(e.target.value.trim())} className="field" />
-      </label>
-      <h3 className="mb-2 mt-8 text-xl">Your records</h3>
-      {cells.length ? (
-        <dl className="space-y-2">
-          {cells.map(([k, v, d]) => (
-            <div key={k} className="card flex items-center justify-between gap-3 px-4 py-3">
-              <dt>{k}<span className="block text-sm text-dim">{d}</span></dt>
-              <dd className="text-lg font-semibold">{v}</dd>
-            </div>
+    <Sheet title="Exercise" flush onClose={onClose} foot={onSwap && <button type="button" onClick={onSwap} className="min-h-[52px] w-full rounded bg-raised font-semibold hover:bg-rail">Swap this exercise</button>}>
+      <MoveDemo name={name} hint view={view} onView={(v) => { setView(v); setPage(v === 2 ? 'muscles' : page === 'muscles' ? 'how' : page); }} />
+      <div className="px-5">
+        <h2 className="display mt-4 text-[1.7rem] leading-[1.08]">{name}</h2>
+        {x && <p className="mt-2 text-dim">Main muscle: {first ? PART[first].toLowerCase() : x.groups[0]}</p>}
+        <div role="tablist" aria-label="Exercise" className="mt-4 grid grid-cols-4 gap-1 rounded-lg bg-plate p-1">
+          {PAGES.map(([id, text]) => (
+            <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => { setPage(id); if (id === 'muscles') setView(2); else if (view === 2) setView(0); }} className={`min-h-[44px] rounded-md text-[15px] font-semibold ${page === id ? 'bg-rail text-white' : 'text-dim hover:text-white'}`}>{text}</button>
           ))}
-        </dl>
-      ) : (
-        <p className="text-dim">Log this exercise and your records and chart appear here.</p>
-      )}
-      {(singles.length > 0 || tops.length > 0) && (
-        <div className="card mt-3 p-4">
-          <p className="mb-2 text-sm text-dim">{singles.length ? 'Estimated best single lift' : timed ? 'Longest set' : 'Most reps in a set'}</p>
-          <LineChart points={singles.length ? singles : tops} unit={singles.length ? 'kg' : timed ? 'sec' : 'reps'} label={name} />
         </div>
-      )}
-      {list.length > 0 && (
-        <>
-          <h3 className="mb-2 mt-8 text-xl">History</h3>
-          <ul className="divide-y divide-rail">
-            {[...list].reverse().slice(0, 20).map((v) => (
-              <li key={v.iso} className="flex justify-between gap-4 py-2">
-                <span className="shrink-0 text-dim">{formatDate(v.iso)}</span>
-                <span className="text-right">{v.sets.map((s: SetEntry) => setText(s, timed)).join(', ')}</span>
-              </li>
-            ))}
+
+        {page === 'how' && (
+          <div className="mt-5">
+            <ol className="space-y-4">
+              {(steps.length ? steps : cues).map((t, i) => (
+                <li key={t} className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-raised text-sm font-bold">{i + 1}</span><span className="pt-0.5">{t}</span></li>
+              ))}
+            </ol>
+            {x?.cue && <p className="card mt-5 p-4"><span className="block text-sm text-dim">Tip</span>{x.cue}</p>}
+            <label className="mt-6 block">
+              <span className="mb-1 block font-semibold">Your note</span>
+              <textarea rows={2} maxLength={300} defaultValue={note ?? ''} placeholder="Seat height, grip, anything to remember" onBlur={(e: { target: { value: string } }) => onNote(e.target.value.trim())} className="field" />
+            </label>
+          </div>
+        )}
+
+        {page === 'muscles' && (
+          <ul className="mt-5 divide-y divide-rail">
+            {first && <li className="flex items-center gap-3 py-3"><span className="h-4 w-4 rounded-full" style={{ background: '#FF8A0A' }} /><span className="flex-1 font-semibold">{PART[first]}</span><span className="text-sm text-dim">Works hardest</span></li>}
+            {others.map((m) => <li key={m} className="flex items-center gap-3 py-3"><span className="h-4 w-4 rounded-full" style={{ background: '#E8B26C' }} /><span className="flex-1 font-semibold">{PART[m]}</span><span className="text-sm text-dim">Helps</span></li>)}
           </ul>
-        </>
-      )}
+        )}
+
+        {page === 'kit' && x && (
+          <div className="mt-5">
+            <dl className="card divide-y divide-rail px-4">
+              {[['You need', `${NEED_TEXT[x.need]}${padded && x.need !== 'leg_machines' && x.need !== 'upper_machines' ? ' and bench' : ''}`], ['Usual sets', `${x.setsReps.replace('–', ' to ')} ${timed ? '' : 'reps'}`], ['Rest', x.rest]].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 py-3"><dt className="text-dim">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>
+              ))}
+            </dl>
+            {bare.length > 0 && (
+              <>
+                <h3 className="mb-2 mt-7 text-xl">No equipment?</h3>
+                <ul className="space-y-2">{bare.map((q) => <li key={q.name} className="card flex items-center gap-3 p-2"><Still name={q.name} /><span className="font-semibold leading-tight">{q.name}</span></li>)}</ul>
+              </>
+            )}
+          </div>
+        )}
+
+        {page === 'stats' && (
+          <div className="mt-5">
+            {shown ? (
+              <>
+                <LineChart key={shown.id} points={shown.points} unit={shown.unit} label={`${name}, ${shown.label.toLowerCase()}`} />
+                <div className="-mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-1">
+                  {stats.map((q) => <button key={q.id} type="button" aria-pressed={q.id === shown.id} onClick={() => setStat(q.id)} className={`min-h-[44px] shrink-0 rounded-full px-4 font-semibold ${q.id === shown.id ? 'bg-amber text-carbon' : 'bg-raised hover:bg-rail'}`}>{q.label}</button>)}
+                </div>
+                {shown.id === 'single' && <p className="mt-2 text-sm text-dim">Estimated from your sets of 12 reps or fewer.</p>}
+                <h3 className="mb-2 mt-7 text-xl">Personal records</h3>
+                <dl className="space-y-2">
+                  {cells.map(([k, v, d]) => (
+                    <div key={k} className="card flex items-center gap-3 px-4 py-3">
+                      <Cup />
+                      <dt className="flex-1">{k}<span className="block text-sm text-dim">{d}</span></dt>
+                      <dd className="text-lg font-semibold">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <h3 className="mb-2 mt-7 text-xl">History</h3>
+                <ul className="divide-y divide-rail">
+                  {[...list].reverse().slice(0, 20).map((v) => (
+                    <li key={v.iso} className="flex justify-between gap-4 py-2">
+                      <span className="shrink-0 text-dim">{formatDate(v.iso)}</span>
+                      <span className="text-right">{v.sets.map((s: SetEntry) => setText(s, timed)).join(', ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="card p-4 text-dim">Log this exercise once and your chart, records and history start here.</p>
+            )}
+          </div>
+        )}
+      </div>
     </Sheet>
   );
 }

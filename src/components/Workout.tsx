@@ -6,6 +6,7 @@ import type { Movement, SessionLog, SetEntry, WorkoutLogs } from '../lib/engine'
 import { isTimed } from '../lib/library';
 import { best, bestSingle, isLogged, visits } from '../lib/tracking';
 import { Icon } from './Art';
+import { NewRecords } from './Records';
 import { ExerciseSheet, SwapSheet } from './Library';
 import { MoveDemo } from './MoveDemo';
 import { Still, clock, goalText, num, restSeconds, setText, target } from './ui';
@@ -36,6 +37,8 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
   const [now, setNow] = useState(Date.now());
   const [rest, setRest] = useState<{ until: number; total: number; next: string } | null>(null);
   const [finished, setFinished] = useState(log.done);
+  /** The records page is up; it comes once, when the workout ends. */
+  const [proud, setProud] = useState(false);
   const [short, setShort] = useState(false);
   // The first exercise's video is already open.
   const [video, setVideo] = useState(() => (log.done ? '' : (moves.find((m) => (log.sets[m.name] ?? []).filter(isLogged).length < m.sets) ?? moves[0])?.name ?? ''));
@@ -133,6 +136,7 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
     setRest(null);
     setShort(false);
     setFinished(true);
+    setProud(true);
     box.current?.scrollTo(0, 0);
   };
   /** Leaving with every set logged finishes the workout. */
@@ -145,6 +149,7 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
     return was && Math.max(0, ...setsOf(m).map(bestSingle)) > was.kg + 0.01;
   });
 
+  if (finished && proud && records.length > 0) return <NewRecords names={records.map((m) => m.name)} logs={logs} iso={iso} onClose={() => setProud(false)} />;
   if (finished)
     return (
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-40 overflow-y-auto bg-carbon text-white">
@@ -157,10 +162,10 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
             ))}
           </dl>
           {records.length > 0 && (
-            <div className="mt-4 rounded border border-amber p-4">
-              <p className="font-semibold text-amber">New best on {records.length} exercise{records.length > 1 ? 's' : ''}</p>
-              <p>{records.map((m) => m.name).join(', ')}</p>
-            </div>
+            <button type="button" onClick={() => setProud(true)} className="mt-4 block w-full rounded border border-amber p-4 text-left">
+              <span className="block font-semibold text-amber">New best on {records.length} exercise{records.length > 1 ? 's' : ''}</span>
+              <span className="block">{records.map((m) => m.name).join(', ')}</span>
+            </button>
           )}
           <ul className="mt-6 space-y-3">
             {moves.map((m) => {
@@ -174,7 +179,7 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold leading-tight">{m.name}</p>
                     <p className="text-sm">{sets.length ? sets.map((x) => setText(x, isTimed(m.setsReps))).join(', ') : 'Not done'}</p>
-                    {sets.length > 0 && <p className={`text-sm ${last && a > b ? 'font-semibold text-amber' : 'text-dim'}`}>{!last ? 'First time' : a > b ? 'More than last time' : a === b ? 'Same as last time' : 'Less than last time'}</p>}
+                    {sets.length > 0 && <p className={`text-sm ${records.includes(m) || (last && a > b) ? 'font-semibold text-amber' : 'text-dim'}`}>{records.includes(m) ? 'New best' : !last ? 'First time' : a > b ? 'More than last time' : a === b ? 'Same as last time' : 'Less than last time'}</p>}
                   </div>
                 </li>
               );
@@ -230,8 +235,8 @@ export function Workout({ title, iso, moves, log, logs, kit, notes, canKeep, onN
                 </div>
                 {video === m.name && (
                   <div className="mt-3">
-                    <MoveDemo name={m.name} className="w-full" />
-                    <p className="text-center text-sm text-dim">{m.cue || 'Lower the weight slowly, for 2 to 3 seconds.'}</p>
+                    <MoveDemo name={m.name} className="-mx-3" hint />
+                    <p className="text-center text-sm text-dim mt-2">{m.cue || 'Lower the weight slowly, for 2 to 3 seconds.'}</p>
                   </div>
                 )}
                 {notes[m.name] && <p className="mt-2 rounded bg-raised px-3 py-2 text-sm">{notes[m.name]}</p>}

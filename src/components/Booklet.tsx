@@ -75,7 +75,8 @@ function Cover({ profile, volume, schedule, dated, personal, coverNote, sample }
         <img src={heroTall} alt="" className="coverart" />
         <div style={{ textAlign: 'center' }}>
           <Brand className="brand" />
-          <p style={{ fontSize: '12pt', marginTop: '4mm' }}>Training and food logbook{sample ? '' : `, ${planLabel(profile)}`}{coverNote ? `, ${coverNote}` : ''}</p>
+          <p className="display" style={{ fontSize: '19pt', marginTop: '5mm' }}>No excuses.</p>
+          <p style={{ fontSize: '12pt', marginTop: '2mm' }}>Training and food logbook{sample ? '' : `, ${planLabel(profile)}`}{coverNote ? `, ${coverNote}` : ''}</p>
           <h3 style={{ fontSize: '18pt', color: '#EFA21C', marginTop: '3mm' }}>
             Volume {volume}: weeks {weeks[0]} to {weeks[4]}
           </h3>

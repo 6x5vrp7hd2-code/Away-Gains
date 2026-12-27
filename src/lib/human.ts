@@ -6,7 +6,8 @@ import type { Body, Muscle, V3 } from './rig';
 
 type Q4 = [number, number, number, number];
 const NS = 60;
-const MUSCLES: Muscle[] = ['chest', 'delts', 'reardelts', 'biceps', 'triceps', 'forearms', 'lats', 'traps', 'lowback', 'abs', 'obliques', 'glutes', 'quads', 'hams', 'calves'];
+/** In the order the muscle map numbers them. */
+export const MUSCLES: Muscle[] = ['chest', 'delts', 'reardelts', 'biceps', 'triceps', 'forearms', 'lats', 'traps', 'lowback', 'abs', 'obliques', 'glutes', 'quads', 'hams', 'calves'];
 
 const raw = (() => {
   const s = atob(DATA);
@@ -22,19 +23,11 @@ const seg = new Uint8Array(raw, N * 13, N * 4);
 const wgt = new Uint8Array(raw, N * 17, N * 4);
 export const mats = new Uint8Array(raw, N * 21, N);
 export const shade = new Uint8Array(raw, N * 22, N);
-const mid = new Uint8Array(raw, N * 23, N * 2);
-const mwt = new Uint8Array(raw, N * 25, N * 2);
 export const tris = new Uint16Array(raw, TRIS_AT);
 const from16 = (a: Uint16Array) => Float32Array.from(a, (v) => (v / 65535) * 3 - 1);
 export const rest = from16(pos16);
 export const uvs = from16(uv16);
 export const COUNT_V = N;
-
-/** How strongly each point lights up for these muscles. */
-export const heatOf = (m: Muscle[]): Uint8Array => {
-  const on = MUSCLES.map((x) => m.includes(x));
-  return Uint8Array.from({ length: N }, (_, i) => Math.min(255, (on[mid[2 * i]] ? mwt[2 * i] : 0) + (on[mid[2 * i + 1]] ? mwt[2 * i + 1] : 0)));
-};
 
 /* ---------------- turning ---------------- */
 

@@ -214,7 +214,7 @@ export function MealMacros({ m, about = false }: { m: Macros; about?: boolean })
 }
 
 /** A full-screen page over the app. Escape or the back button closes it. */
-export function Sheet({ title, onClose, children, foot, back = 'Back', right }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; back?: string; right?: ReactNode }) {
+export function Sheet({ title, onClose, children, foot, back = 'Back', right, flush = false }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; back?: string; right?: ReactNode; /** Lets a picture run to the edges. */ flush?: boolean }) {
   useEffect(() => {
     const was = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -239,7 +239,7 @@ export function Sheet({ title, onClose, children, foot, back = 'Back', right }: 
         </div>
       </div>
       <div className="flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto max-w-2xl px-5 pb-12 pt-5">{children}</div>
+        <div className={flush ? 'mx-auto max-w-lg pb-12' : 'mx-auto max-w-2xl px-5 pb-12 pt-5'}>{children}</div>
       </div>
       {foot && <div className="border-t border-white/10 bg-carbon px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><div className="mx-auto max-w-2xl">{foot}</div></div>}
     </div>

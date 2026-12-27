@@ -987,7 +987,7 @@ export function filmFor(name: string, left = false): Film | null {
 
 /** The figure standing still with the given muscles lit. */
 export function muscleFilm(m: Muscle[]): Film {
-  const pose: Shot = { p: [0, 0, 0], h: S(0.03, -0.57, 0.2), f: ft(0, 0.13, 12) };
+  const pose: Shot = { p: [0, 0, 0], h: S(0.02, -0.47, 0.34), f: ft(0, 0.15, 14) };
   const move: Move = { m, poses: [pose], cam: 90, pitch: 3 };
   return film([{ a: pose, b: pose, part: 0 }], [{ move, title: '', reps: '' }], true);
 }
